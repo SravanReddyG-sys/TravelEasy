@@ -5,6 +5,9 @@
  * through the API Gateway, verifying real-time inventory updates and confirmations.
  */
 
+const { requireMutatingConfirmation } = require('./_safety-guard');
+requireMutatingConfirmation('verify-e2e-booking.js');
+
 const BASE_URL = 'http://localhost:8080/api';
 
 async function req(endpoint, method = 'GET', body = null) {

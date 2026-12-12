@@ -7,6 +7,7 @@ export interface DestinationAttraction {
 export interface Destination {
   id: string;
   name: string;
+  subtitle?: string;
   tags: string;
   category: string;
   description: string;

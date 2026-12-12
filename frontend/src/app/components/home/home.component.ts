@@ -4,6 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { User } from '../../models/user.model';
+import { Destination } from '../../models/destination.model';
+import { getHomeFeaturedDestinations } from '../../shared/data/destinations.catalog';
 import { NewsletterService } from '../../services/newsletter.service';
 
 @Component({
@@ -182,24 +184,33 @@ import { NewsletterService } from '../../services/newsletter.service';
             <h2 class="te-section-title">Discover Amazing Places</h2>
             <p class="te-section-sub">Popular routes and destinations for your next journey</p>
           </div>
-          <a class="te-view-all" routerLink="/customer">
+          <a class="te-view-all" routerLink="/destinations">
             View All Destinations <i class="fa-solid fa-arrow-right ms-1"></i>
           </a>
         </div>
 
         <div class="te-dest-grid">
-          <div class="te-dest-card" *ngFor="let dest of destinations">
+          <div
+            class="te-dest-card"
+            *ngFor="let dest of destinations"
+            role="button"
+            tabindex="0"
+            (click)="openDestination(dest)"
+            (keydown.enter)="openDestination(dest)"
+            (keydown.space)="$event.preventDefault(); openDestination(dest)"
+            [attr.aria-label]="'Explore ' + dest.name + ' travel guide'"
+          >
             <div class="te-dest-img-wrap">
               <img [src]="dest.image" [alt]="dest.name" class="te-dest-img">
             </div>
             <div class="te-dest-info">
               <div class="te-dest-text">
                 <div class="te-dest-name">{{ dest.name }}</div>
-                <div class="te-dest-sub">{{ dest.subtitle }}</div>
+                <div class="te-dest-sub">{{ dest.subtitle || dest.tags }}</div>
               </div>
-              <button class="te-dest-arrow" (click)="goSearch(dest.name)">
+              <span class="te-dest-arrow" aria-hidden="true">
                 <i class="fa-solid fa-chevron-right"></i>
-              </button>
+              </span>
             </div>
           </div>
         </div>
@@ -853,10 +864,15 @@ import { NewsletterService } from '../../services/newsletter.service';
       flex-shrink: 0;
       transition: all 0.2s;
     }
-    .te-dest-arrow:hover {
+    .te-dest-card:hover .te-dest-arrow,
+    .te-dest-card:focus-visible .te-dest-arrow {
       background: #1a56db;
       border-color: #1a56db;
       color: white;
+    }
+    .te-dest-card:focus-visible {
+      outline: 2px solid #0d5bd9;
+      outline-offset: 2px;
     }
 
     /* ============ TRAVEL MADE SIMPLER ============ */
@@ -1324,14 +1340,7 @@ export class HomeComponent {
     }
   }
 
-  destinations = [
-    { name: 'Goa',       subtitle: 'Beaches, Sun & Fun',     image: 'assets/images/goa.png' },
-    { name: 'Ooty',      subtitle: 'Hills & Nature',          image: 'assets/images/ooty.png' },
-    { name: 'Munnar',    subtitle: 'Green Escapes',           image: 'assets/images/munnar.png' },
-    { name: 'Varanasi',  subtitle: 'Spiritual & Cultural',    image: 'assets/images/varanasi.png' },
-    { name: 'Bengaluru', subtitle: 'City Life & Beyond',      image: 'assets/images/bengaluru.png' },
-    { name: 'Chennai',   subtitle: 'Heritage & Beaches',      image: 'assets/images/chennai.png' },
-  ];
+  destinations: Destination[] = getHomeFeaturedDestinations();
 
   testimonials = [
     {
@@ -1488,10 +1497,8 @@ export class HomeComponent {
     });
   }
 
-  goSearch(destination: string) {
-    this.router.navigate(['/customer'], {
-      queryParams: { tab: 'bus', to: destination }
-    });
+  openDestination(dest: Destination) {
+    this.router.navigate(['/customer/destinations', dest.id]);
   }
 
   prevTestimonial() {

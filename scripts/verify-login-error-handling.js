@@ -6,6 +6,8 @@
  * without exposing technical Angular HttpErrorResponse strings.
  */
 
+const { requireMutatingConfirmation } = require('./_safety-guard');
+
 const API_BASE = 'http://localhost:8080/api';
 
 async function postJson(endpoint, payload) {
@@ -236,6 +238,7 @@ async function runTests() {
 
   // TEST 5: Successful Login & Role Navigation
   console.log('\n--- Test 5: Successful Login Flow ---');
+  requireMutatingConfirmation('verify-login-error-handling.js (Test 5 live registration)');
   const testEmail = `verify_login_${Date.now()}@traveleasy.com`;
   const regRes = await postJson('/auth/register/traveller', {
     firstName: 'Alice',

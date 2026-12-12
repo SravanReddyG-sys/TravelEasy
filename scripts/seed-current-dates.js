@@ -1,3 +1,6 @@
+const { requireMutatingConfirmation } = require('./_safety-guard');
+requireMutatingConfirmation('seed-current-dates.js');
+
 const schedulesToSeed = [
   // --- 2026-10-21 (Today) ---
   {

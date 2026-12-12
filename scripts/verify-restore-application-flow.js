@@ -1,3 +1,6 @@
+const { requireMutatingConfirmation } = require('./_safety-guard');
+requireMutatingConfirmation('verify-restore-application-flow.js');
+
 const API_BASE = 'http://localhost:8080/api';
 
 async function postJson(endpoint, payload) {

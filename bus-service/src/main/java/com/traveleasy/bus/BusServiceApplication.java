@@ -9,6 +9,7 @@ import com.traveleasy.bus.repository.SeatRepository;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
@@ -68,6 +69,7 @@ public class BusServiceApplication {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "app.seed.demo-data.enabled", havingValue = "true")
     public CommandLineRunner initBusData(BusRepository busRepository, BusScheduleRepository scheduleRepository, SeatRepository seatRepository) {
         return args -> {
             if (busRepository.count() == 0) {

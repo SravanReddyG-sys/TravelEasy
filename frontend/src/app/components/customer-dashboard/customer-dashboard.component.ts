@@ -13,6 +13,11 @@ import { BookingService } from '../../services/booking.service';
 import { TravellerService } from '../../services/traveller.service';
 import { User } from '../../models/user.model';
 import { Destination, DestinationAttraction } from '../../models/destination.model';
+import {
+  DESTINATIONS_CATALOG,
+  getDashboardFeaturedDestinations,
+  getDestinationBySlug
+} from '../../shared/data/destinations.catalog';
 import { TripSeatLayout } from '../../models/bus.model';
 
 import { TravellerHeaderComponent } from '../../shared/components/traveller-header/traveller-header.component';
@@ -1445,110 +1450,8 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   ticketModel: any = { category: 'BOOKING', subject: '', message: '' };
 
   // Destinations Catalog (Geographic Hub Exploration Guides)
-  destinations: Destination[] = [
-    {
-      id: 'goa',
-      name: 'Goa',
-      tags: 'Beaches · Nightlife',
-      category: 'Beaches · Nightlife · Adventure',
-      description: "Goa is India's premier beach destination, known for its stunning coastline, vibrant nightlife, water sports and Portuguese heritage.",
-      image: 'assets/images/goa.png',
-      heroImage: 'https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?auto=format&fit=crop&w=1400&q=80',
-      bestTime: 'November to February',
-      travelOptions: 'Frequent overnight luxury sleeper buses from Mumbai, Pune, Bangalore & Hyderabad; daily flights to Dabolim and Mopa airports.',
-      attractions: [
-        { name: 'Baga Beach', category: 'Beach', image: 'https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Fort Aguada', category: 'Historical', image: 'https://images.unsplash.com/photo-1582510003544-4d00b7f74220?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Calangute Beach', category: 'Beach', image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Dudhsagar Falls', category: 'Nature', image: 'https://images.unsplash.com/photo-1546768292-fb12f6c92568?auto=format&fit=crop&w=600&q=80' }
-      ]
-    },
-    {
-      id: 'ooty',
-      name: 'Ooty',
-      tags: 'Hills · Nature',
-      category: 'Hills · Nature · Scenic',
-      description: 'Nestled in the Nilgiri Hills, Ooty is the Queen of Hill Stations, famous for emerald tea estates, mist-covered valleys and colonial charm.',
-      image: 'assets/images/ooty.png',
-      heroImage: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1400&q=80',
-      bestTime: 'October to June',
-      travelOptions: 'Overnight Volvo and sleeper buses from Bangalore, Chennai, and Coimbatore; scenic Nilgiri Mountain Railway.',
-      attractions: [
-        { name: 'Ooty Lake & Boathouse', category: 'Recreation', image: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Doddabetta Peak', category: 'Viewpoint', image: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Botanical Gardens', category: 'Nature', image: 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Pykara Lake & Falls', category: 'Lakes', image: 'https://images.unsplash.com/photo-1432405972618-c60b0225b8f9?auto=format&fit=crop&w=600&q=80' }
-      ]
-    },
-    {
-      id: 'munnar',
-      name: 'Munnar',
-      tags: 'Nature · Adventure',
-      category: 'Nature · Adventure · Serenity',
-      description: 'A breathtaking hill retreat in Kerala surrounded by rolling tea plantations, mist-clad peaks and wildlife sanctuaries.',
-      image: 'assets/images/munnar.png',
-      heroImage: 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=1400&q=80',
-      bestTime: 'September to March',
-      travelOptions: 'Direct AC buses from Kochi, Bangalore, Madurai and Coimbatore; scenic mountain highways.',
-      attractions: [
-        { name: 'Eravikulam National Park', category: 'Wildlife', image: 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Mattupetty Dam', category: 'Sightseeing', image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Anamudi Peak', category: 'Trekking', image: 'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Tea Museum', category: 'Heritage', image: 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=600&q=80' }
-      ]
-    },
-    {
-      id: 'varanasi',
-      name: 'Varanasi',
-      tags: 'Spiritual · Culture',
-      category: 'Spiritual · Culture · Heritage',
-      description: "One of the world's oldest continually inhabited cities, renowned for its sacred Ghats along the Ganges and mesmerizing evening Ganga Aarti.",
-      image: 'assets/images/varanasi.png',
-      heroImage: 'https://images.unsplash.com/photo-1561361513-2d000a50f0dc?auto=format&fit=crop&w=1400&q=80',
-      bestTime: 'November to February',
-      travelOptions: 'Direct AC buses from Lucknow, Allahabad, Patna and Delhi; Lal Bahadur Shastri International Airport.',
-      attractions: [
-        { name: 'Dashashwamedh Ghat', category: 'Spiritual', image: 'https://images.unsplash.com/photo-1561361513-2d000a50f0dc?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Kashi Vishwanath Temple', category: 'Pilgrimage', image: 'https://images.unsplash.com/photo-1548013146-72479768bada?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Assi Ghat', category: 'Culture', image: 'https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Sarnath Buddhist Site', category: 'Historical', image: 'https://images.unsplash.com/photo-1582510003544-4d00b7f74220?auto=format&fit=crop&w=600&q=80' }
-      ]
-    },
-    {
-      id: 'hyderabad',
-      name: 'Hyderabad',
-      tags: 'History · Food',
-      category: 'History · Food · Architecture',
-      description: 'The City of Pearls blends royal Nizami heritage, majestic fortresses, world-famous Hyderabadi Biryani and modern tech hubs.',
-      image: 'assets/images/hyderabad.png',
-      heroImage: 'https://images.unsplash.com/photo-1605807923707-c87a256a472c?auto=format&fit=crop&w=1400&q=80',
-      bestTime: 'October to March',
-      travelOptions: 'Extensive interstate bus connectivity from Vijayawada, Bangalore, Mumbai, Chennai, Pune and Tirupati.',
-      attractions: [
-        { name: 'Charminar', category: 'Historical', image: 'https://images.unsplash.com/photo-1605807923707-c87a256a472c?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Golconda Fort', category: 'Heritage', image: 'https://images.unsplash.com/photo-1582510003544-4d00b7f74220?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Hussain Sagar Lake', category: 'Lakes', image: 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Chowmahalla Palace', category: 'Palace', image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=600&q=80' }
-      ]
-    },
-    {
-      id: 'alleppey',
-      name: 'Alleppey',
-      tags: 'Backwaters · Relaxation',
-      category: 'Backwaters · Relaxation · Nature',
-      description: 'Known as the Venice of the East, Alleppey is famous for traditional thatched houseboats gliding along serene palm-fringed canals.',
-      image: 'https://images.unsplash.com/photo-1602216056096-3b40cc0c9944?auto=format&fit=crop&w=800&q=80',
-      heroImage: 'https://images.unsplash.com/photo-1602216056096-3b40cc0c9944?auto=format&fit=crop&w=1400&q=80',
-      bestTime: 'September to March',
-      travelOptions: 'Regular luxury buses from Kochi, Trivandrum, Bangalore, and Chennai; peaceful backwater ferry terminals.',
-      attractions: [
-        { name: 'Vembanad Lake Houseboats', category: 'Backwaters', image: 'https://images.unsplash.com/photo-1602216056096-3b40cc0c9944?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Alappuzha Beach', category: 'Beach', image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Marari Beach', category: 'Relaxation', image: 'https://images.unsplash.com/photo-1512343879784-a960bf40e7f2?auto=format&fit=crop&w=600&q=80' },
-        { name: 'Kuttanad Paddy Fields', category: 'Scenic', image: 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=600&q=80' }
-      ]
-    }
-  ];
+  destinations: Destination[] = getDashboardFeaturedDestinations();
+  allDestinations: Destination[] = DESTINATIONS_CATALOG;
 
   selectedDestination: Destination | null = null;
   selectedDestTab = 'Overview';
@@ -1751,7 +1654,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     const suggestions: any[] = [];
 
     // Match destinations from catalog
-    for (const d of this.destinations) {
+    for (const d of this.allDestinations) {
       if (d.name.toLowerCase().includes(q) || d.tags.toLowerCase().includes(q)) {
         suggestions.push({
           type: 'DESTINATION',
@@ -1815,7 +1718,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     const q = this.searchQuery.trim().toLowerCase();
 
     // Check if query matches a destination
-    const match = this.destinations.find(d => d.name.toLowerCase() === q || d.id === q);
+    const match = this.allDestinations.find(d => d.name.toLowerCase() === q || d.id === q);
     if (match) {
       this.viewDestinationDetails(match);
       return;
@@ -1873,7 +1776,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   selectDestinationBySlug(slug: string) {
-    const dest = this.destinations.find(d => d.id === slug.toLowerCase());
+    const dest = getDestinationBySlug(slug);
     if (dest) {
       this.selectedDestination = dest;
       this.selectedDestTab = 'Overview';
@@ -1884,6 +1787,9 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   findBusesToDestination(destName: string) {
+    if (this.busOrigin.trim().toLowerCase() === destName.trim().toLowerCase()) {
+      this.busOrigin = destName.trim().toLowerCase() === 'bengaluru' ? 'Hyderabad' : 'Bengaluru';
+    }
     this.busDestination = destName;
     this.switchTab('bus');
     this.onSearchBuses();
@@ -1925,7 +1831,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   openSavedDestination(destName: string) {
-    const dest = this.destinations.find(d => d.name.toLowerCase() === destName.toLowerCase());
+    const dest = this.allDestinations.find(d => d.name.toLowerCase() === destName.toLowerCase());
     if (dest) {
       this.viewDestinationDetails(dest);
     } else {

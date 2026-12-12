@@ -7,6 +7,9 @@
  * cross-customer data isolation in booking-service.
  */
 
+const { requireMutatingConfirmation } = require('./_safety-guard');
+requireMutatingConfirmation('verify-traveller-service.js');
+
 const API_BASE = process.env.API_GATEWAY_URL || 'http://localhost:8080/api';
 
 async function req(endpoint, method = 'GET', body = null, token = null, extraHeaders = {}) {

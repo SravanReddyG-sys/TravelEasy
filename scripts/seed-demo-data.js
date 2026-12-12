@@ -9,6 +9,9 @@
  * Fully idempotent: Safe to execute repeatedly without duplicating data.
  */
 
+const { requireMutatingConfirmation } = require('./_safety-guard');
+requireMutatingConfirmation('seed-demo-data.js');
+
 const BASE_URL = process.env.API_GATEWAY_URL || 'http://localhost:8080/api';
 
 async function request(endpoint, options = {}) {

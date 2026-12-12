@@ -7,6 +7,7 @@ import com.traveleasy.hotel.repository.RoomTypeRepository;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 
 import java.io.BufferedReader;
@@ -56,6 +57,7 @@ public class HotelServiceApplication {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "app.seed.demo-data.enabled", havingValue = "true")
     public CommandLineRunner initHotelData(HotelPropertyRepository hotelRepository, RoomTypeRepository roomTypeRepository) {
         return args -> {
             if (hotelRepository.count() == 0) {

@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { HomeComponent } from './components/home/home.component';
+import { DestinationsComponent } from './components/destinations/destinations.component';
 import { LoginComponent } from './components/login/login.component';
 import { RegisterSelectComponent } from './components/register/register-select.component';
 import { TravellerRegisterComponent } from './components/register/traveller-register.component';
@@ -21,6 +22,7 @@ import { publicEntryRedirectGuard } from './guards/public-entry.guard';
 export const routes: Routes = [
   { path: '', redirectTo: 'home', pathMatch: 'full' },
   { path: 'home', component: HomeComponent, canActivate: [publicEntryRedirectGuard] },
+  { path: 'destinations', component: DestinationsComponent },
   { path: 'login', component: LoginComponent, canActivate: [publicEntryRedirectGuard] },
   { path: 'register', component: RegisterSelectComponent },
   { path: 'register/traveller', component: TravellerRegisterComponent },
