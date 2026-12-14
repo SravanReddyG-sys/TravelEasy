@@ -16,6 +16,12 @@ public class TravellerPreferenceDto {
     private Long userId;
     private String seatPreference;
     private String berthPreference;
+    private String busTypePreference;
+    private String busAcPreference;
+    private String hotelRoomTypePreference;
+    private String hotelBedPreference;
+    private String hotelMealPreference;
+    private boolean nonSmokingRoom;
     private String mealPreference;
     private String preferredCurrency;
     private boolean emailNotifications;

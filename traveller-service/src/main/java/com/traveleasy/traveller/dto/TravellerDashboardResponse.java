@@ -16,6 +16,7 @@ public class TravellerDashboardResponse {
     private Long userId;
     private String fullName;
     private String email;
+    private String profilePictureUrl;
     private boolean profileComplete;
     private int profileCompletionPercentage;
     private int totalBookings;

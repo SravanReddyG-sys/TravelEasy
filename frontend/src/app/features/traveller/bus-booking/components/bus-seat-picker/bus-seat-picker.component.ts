@@ -2,8 +2,10 @@ import { Component, Input, Output, EventEmitter, OnInit, OnChanges, SimpleChange
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TripSeatLayout, DeckLayout, SeatPosition, ScheduleStop } from '../../../../../models/bus.model';
+import { CoTraveller, TravellerPreferences, TravellerProfile } from '../../../../../models/traveller.model';
 import { BookingService } from '../../../../../services/booking.service';
 import { BusService } from '../../../../../services/bus.service';
+import { computeAgeFromDob, getIdProofRule, normalizeBusGender } from '../../../../../shared/utils/traveller-profile.util';
 
 export interface PassengerInfo {
   seatNumber: string;
@@ -642,6 +644,29 @@ export interface PassengerInfo {
                 </div>
 
                 <!-- Form Fields in a Single Horizontal Row on Desktop -->
+                <div *ngIf="currentUser && (travellerProfile || coTravellers.length > 0)"
+                     class="quick-fill-strip d-flex flex-wrap align-items-center gap-1 mb-2 pb-1">
+                  <span class="text-muted smaller fw-semibold me-1">
+                    <i class="fa-solid fa-bolt text-primary me-1"></i>Quick fill:
+                  </span>
+                  <button *ngIf="travellerProfile"
+                          type="button"
+                          class="btn btn-xs quick-fill-chip rounded-pill px-2 py-0"
+                          [class.active]="isSelfAppliedToPassenger(p)"
+                          (click)="applySelfProfileToPassenger(idx)">
+                    My Profile
+                  </button>
+                  <button *ngFor="let ct of coTravellers"
+                          type="button"
+                          class="btn btn-xs quick-fill-chip rounded-pill px-2 py-0"
+                          [class.active]="isCoTravellerAppliedToPassenger(p, ct)"
+                          [disabled]="isCoTravellerUsedElsewhere(idx, ct)"
+                          [title]="isCoTravellerUsedElsewhere(idx, ct) ? 'Already assigned to another seat' : 'Fill ' + ct.fullName"
+                          (click)="applyCoTravellerToPassenger(idx, ct)">
+                    {{ ct.fullName }} ({{ ct.age }})
+                  </button>
+                </div>
+
                 <div class="passenger-fields-row d-flex flex-wrap gap-2 gap-md-2 align-items-flex-start">
                   
                   <!-- Full Name -->
@@ -1393,10 +1418,12 @@ export interface PassengerInfo {
            [class.male-seat]="isMale(pos)"
            [class.female-seat]="isFemale(pos)"
            [class.unisex-seat]="!isMale(pos) && !isFemale(pos)"
+           [class.pref-match]="isPreferredSeat(pos)"
            [class.cursor-pointer]="isSeatAvailable(pos)"
            [class.cursor-not-allowed]="isSeatBooked(pos)"
-           [title]="'Seat ' + pos.seatNumber + ' - ₹' + pos.price + ' (' + (isSeatBooked(pos) ? 'Booked' : (isSeatSelected(pos.seatNumber) ? 'Selected' : 'Available')) + ')'"
+           [title]="'Seat ' + pos.seatNumber + ' - ₹' + pos.price + ' (' + (isSeatBooked(pos) ? 'Booked' : (isSeatSelected(pos.seatNumber) ? 'Selected' : 'Available')) + ')' + (isPreferredSeat(pos) ? ' ★ Matches your preference' : '')"
            (click)="onSeatCellClick(pos)">
+        <span *ngIf="isPreferredSeat(pos)" class="pref-star-badge" title="Matches your saved seat/berth preference">★</span>
         
         <!-- Exact Seater Icon (Armchair from Screenshot 1) -->
         <svg *ngIf="pos.seatType === 'SEATER'" class="seat-svg seater-svg" viewBox="0 0 32 32" width="22" height="22" fill="none">
@@ -2635,6 +2662,45 @@ export interface PassengerInfo {
         height: 30px;
       }
     }
+    .seat-cell-item.pref-match {
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.55);
+      border-radius: 6px;
+    }
+    .pref-star-badge {
+      position: absolute;
+      top: -5px;
+      right: -4px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #F59E0B;
+      color: #FFFFFF;
+      font-size: 9px;
+      line-height: 14px;
+      text-align: center;
+      font-weight: 700;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+      z-index: 3;
+      pointer-events: none;
+    }
+    .quick-fill-chip {
+      font-size: 0.72rem;
+      font-weight: 600;
+      background: #F1F5F9;
+      color: #0F172A;
+      border: 1px solid #CBD5E1;
+      transition: all 0.15s ease;
+    }
+    .quick-fill-chip:hover:not(:disabled) {
+      background: #E0ECFF;
+      border-color: #0875E1;
+      color: #0875E1;
+    }
+    .quick-fill-chip.active {
+      background: #0875E1;
+      border-color: #0875E1;
+      color: #FFFFFF;
+    }
   `]
 })
 export class BusSeatPickerComponent implements OnInit, OnChanges {
@@ -2648,6 +2714,9 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
   @Input() selectedBoardingPoint = '';
   @Input() selectedDroppingPoint = '';
   @Input() currentUser: any = null;
+  @Input() travellerProfile: TravellerProfile | null = null;
+  @Input() travellerPreferences: TravellerPreferences | null = null;
+  @Input() coTravellers: CoTraveller[] = [];
   @Input() resumeStage: 1 | 2 | null = null;
   @Input() resumeFromOrder: number | null = null;
   @Input() resumeToOrder: number | null = null;
@@ -2719,7 +2788,7 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
     if (changes['layout']) {
       this.tryApplyResumeStage();
     }
-    if (changes['currentUser']) {
+    if (changes['currentUser'] || changes['travellerProfile']) {
       this.initContactDefaults();
       if (this.currentUser) {
         this.syncPassengers();
@@ -2839,12 +2908,13 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
 
   private initContactDefaults() {
     if (this.currentUser) {
+      const profileEmail = this.travellerProfile?.email || this.currentUser.email || '';
       if (!this.contactEmail || this.contactEmail === 'john.doe@example.com') {
-        this.contactEmail = this.currentUser.email || '';
+        this.contactEmail = profileEmail;
       }
+      const rawPhone = this.travellerProfile?.mobileNumber || this.currentUser.phone || '';
       if (!this.contactPhone || this.contactPhone === '+91 98765 43210') {
-        const p = this.currentUser.phone || '';
-        this.contactPhone = p.startsWith('+') ? p : (p ? `+91 ${p}` : '+91 98765 43210');
+        this.contactPhone = rawPhone ? (rawPhone.startsWith('+') ? rawPhone : `+91 ${rawPhone}`) : '+91 98765 43210';
       }
     } else {
       if (!this.contactEmail) this.contactEmail = 'john.doe@example.com';
@@ -2874,27 +2944,128 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
     });
   }
 
+  private mapIdProofForBusSelect(idType?: string | null): string {
+    return getIdProofRule(idType)?.busLabel || 'Aadhaar Card';
+  }
+
+  private buildSelfPassengerDefaults(seatNo: string): PassengerInfo {
+    const profileName = this.travellerProfile?.fullName || this.currentUser?.fullName || '';
+    const profileAge = computeAgeFromDob(this.travellerProfile?.dateOfBirth)
+      ?? this.currentUser?.age
+      ?? (this.currentUser?.dateOfBirth ? this.calculateAge(this.currentUser.dateOfBirth) : null);
+    const profileGender = normalizeBusGender(this.travellerProfile?.gender || this.currentUser?.gender);
+    return {
+      seatNumber: seatNo,
+      name: profileName,
+      age: profileAge,
+      gender: profileGender,
+      idProof: this.mapIdProofForBusSelect(this.travellerProfile?.idProofType)
+    };
+  }
+
   private syncPassengers() {
     // Preserve existing filled names for retained seats
     const oldMap = new Map<string, PassengerInfo>();
     this.passengers.forEach(p => oldMap.set(p.seatNumber, p));
 
     this.passengers = this.selectedSeats.map((seatNo, idx) => {
-      if (oldMap.has(seatNo)) {
-        return oldMap.get(seatNo)!;
+      const existing = oldMap.get(seatNo);
+      if (existing) {
+        // Hydrate Seat 1 automatically if profile arrived asynchronously and fields are still blank
+        if (idx === 0 && this.currentUser) {
+          const selfDefaults = this.buildSelfPassengerDefaults(seatNo);
+          if (!existing.name && selfDefaults.name) existing.name = selfDefaults.name;
+          if (existing.age === null && selfDefaults.age !== null) existing.age = selfDefaults.age;
+          if (this.travellerProfile?.gender && (!existing.gender || existing.gender === 'Male')) {
+            existing.gender = selfDefaults.gender;
+          }
+          if (this.travellerProfile?.idProofType && existing.idProof === 'Aadhaar Card') {
+            existing.idProof = selfDefaults.idProof;
+          }
+        }
+        return existing;
       }
-      const leadName = (idx === 0 && this.currentUser?.fullName) ? this.currentUser.fullName : (idx === 0 ? 'John Doe' : '');
-      const leadAge = (idx === 0 && this.currentUser?.age) ? this.currentUser.age : (idx === 0 && this.currentUser?.dateOfBirth ? this.calculateAge(this.currentUser.dateOfBirth) : (idx === 0 ? 28 : null));
-      const leadGender = (idx === 0 && this.currentUser?.gender) ? this.currentUser.gender : 'Male';
 
+      if (idx === 0 && this.currentUser) {
+        return this.buildSelfPassengerDefaults(seatNo);
+      }
+      if (idx === 0) {
+        return {
+          seatNumber: seatNo,
+          name: 'John Doe',
+          age: 28,
+          gender: 'Male',
+          idProof: 'Aadhaar Card'
+        };
+      }
       return {
         seatNumber: seatNo,
-        name: leadName,
-        age: leadAge,
-        gender: leadGender,
+        name: '',
+        age: null,
+        gender: 'Male',
         idProof: 'Aadhaar Card'
       };
     });
+  }
+
+  applySelfProfileToPassenger(index: number) {
+    const target = this.passengers[index];
+    if (!target || !this.currentUser) return;
+    const selfDefaults = this.buildSelfPassengerDefaults(target.seatNumber);
+    this.passengers[index] = {
+      ...target,
+      name: selfDefaults.name,
+      age: selfDefaults.age,
+      gender: selfDefaults.gender,
+      idProof: selfDefaults.idProof
+    };
+  }
+
+  applyCoTravellerToPassenger(index: number, ct: CoTraveller) {
+    const target = this.passengers[index];
+    if (!target || !ct) return;
+    const ageVal = computeAgeFromDob(ct.dateOfBirth) ?? ct.age;
+    this.passengers[index] = {
+      ...target,
+      name: ct.fullName,
+      age: ageVal,
+      gender: normalizeBusGender(ct.gender),
+      idProof: ct.idProofType ? this.mapIdProofForBusSelect(ct.idProofType) : target.idProof
+    };
+  }
+
+  isSelfAppliedToPassenger(p: PassengerInfo): boolean {
+    const selfName = (this.travellerProfile?.fullName || this.currentUser?.fullName || '').trim().toLowerCase();
+    return !!selfName && (p.name || '').trim().toLowerCase() === selfName;
+  }
+
+  isCoTravellerAppliedToPassenger(p: PassengerInfo, ct: CoTraveller): boolean {
+    return (p.name || '').trim().toLowerCase() === (ct.fullName || '').trim().toLowerCase();
+  }
+
+  isCoTravellerUsedElsewhere(currentIndex: number, ct: CoTraveller): boolean {
+    const targetName = (ct.fullName || '').trim().toLowerCase();
+    return this.passengers.some((other, idx) =>
+      idx !== currentIndex && (other.name || '').trim().toLowerCase() === targetName
+    );
+  }
+
+  isPreferredSeat(pos: SeatPosition): boolean {
+    if (!pos || !this.isSeatAvailable(pos) || !this.travellerPreferences) {
+      return false;
+    }
+    const seatPref = (this.travellerPreferences.seatPreference || 'NO_PREFERENCE').toUpperCase();
+    const berthPref = (this.travellerPreferences.berthPreference || 'NO_PREFERENCE').toUpperCase();
+    if (seatPref === 'NO_PREFERENCE' && berthPref === 'NO_PREFERENCE') {
+      return false;
+    }
+    const seatMatches = seatPref === 'NO_PREFERENCE'
+      || (seatPref === 'WINDOW' && !!pos.isWindow)
+      || (seatPref === 'AISLE' && !pos.isWindow);
+    const berthMatches = berthPref === 'NO_PREFERENCE'
+      || (berthPref === 'LOWER' && (pos.deck === 'LOWER' || pos.deck === 'SINGLE'))
+      || (berthPref === 'UPPER' && pos.deck === 'UPPER');
+    return seatMatches && berthMatches;
   }
 
   // --- Display Getters ---

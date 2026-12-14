@@ -29,4 +29,10 @@ public class TravellerSupportController {
                                                         @RequestBody CreateSupportTicketRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(supportService.createTicket(principal, request));
     }
+
+    @PatchMapping("/tickets/{id}/close")
+    public ResponseEntity<SupportTicketDto> closeTicket(@AuthenticationPrincipal TravellerPrincipal principal,
+                                                       @PathVariable Long id) {
+        return ResponseEntity.ok(supportService.closeTicket(principal, id));
+    }
 }

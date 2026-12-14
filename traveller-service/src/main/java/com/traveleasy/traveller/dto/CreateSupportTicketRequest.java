@@ -10,7 +10,8 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 public class CreateSupportTicketRequest {
-    private String category; // BOOKING, CANCELLATION, REFUND, GENERAL
+    private String category; // BOOKING, CANCELLATION, PAYMENT, REFUND, GENERAL
+    private String bookingRef;
     private String subject;
     private String message;
 }

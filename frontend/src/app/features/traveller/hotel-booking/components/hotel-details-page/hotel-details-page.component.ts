@@ -483,7 +483,8 @@ export class HotelDetailsPageComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   isHotelSaved(id: number): boolean {
-    return Array.isArray(this.savedHotelIds) && this.savedHotelIds.includes(id);
+    const numericId = Number(id);
+    return Array.isArray(this.savedHotelIds) && this.savedHotelIds.some(savedId => Number(savedId) === numericId);
   }
 
   onBackToResults(): void {

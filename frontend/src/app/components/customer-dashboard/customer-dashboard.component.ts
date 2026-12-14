@@ -12,6 +12,18 @@ import { HotelService } from '../../services/hotel.service';
 import { BookingService } from '../../services/booking.service';
 import { TravellerService } from '../../services/traveller.service';
 import { User } from '../../models/user.model';
+import { CoTraveller, TravellerPreferences, TravellerProfile } from '../../models/traveller.model';
+import {
+  ID_PROOF_OPTIONS,
+  computeAgeFromDob,
+  extractIndian10Digits,
+  formatIdProofLabel,
+  getIdProofRule,
+  maskIdProofNumber,
+  validateIdProofByType,
+  validateIndianMobile,
+  validatePincode
+} from '../../shared/utils/traveller-profile.util';
 import { Destination, DestinationAttraction } from '../../models/destination.model';
 import {
   DESTINATIONS_CATALOG,
@@ -70,6 +82,7 @@ import {
   buildHotelBookingCardViewModel,
   resolveHotelCoverImageUrl
 } from '../../features/traveller/bookings/utils/hotel-booking-presenter.util';
+import { DEFAULT_HOTEL_PLACEHOLDER, resolveImageUrl } from '../../shared/utils/image-url.util';
 
 export { Destination, DestinationAttraction };
 
@@ -106,6 +119,7 @@ export { Destination, DestinationAttraction };
       <!-- ==================== TOP HEADER ==================== -->
       <app-traveller-header
         [currentUser]="currentUser"
+        [profilePictureUrl]="resolvedProfileAvatarUrl || null"
         [(searchQuery)]="searchQuery"
         [showSearchSuggestions]="showSearchSuggestions"
         [filteredSuggestions]="filteredSuggestions"
@@ -126,6 +140,7 @@ export { Destination, DestinationAttraction };
         (goHome)="goHome()"
         (loginClick)="goToLogin()"
         (registerClick)="goToRegister()"
+        (toggleMobileSidebar)="toggleMobileSidebar()"
       ></app-traveller-header>
 
       <!-- ==================== MAIN BODY: SIDEBAR + CONTENT ==================== -->
@@ -135,12 +150,34 @@ export { Destination, DestinationAttraction };
         <app-traveller-sidebar
           [activeTab]="activeTab"
           [isCollapsed]="isSidebarCollapsed"
+          [mobileOpen]="isMobileSidebarOpen"
           (switchTab)="switchTab($event)"
           (toggleCollapse)="toggleSidebar()"
+          (closeMobile)="isMobileSidebarOpen = false"
         ></app-traveller-sidebar>
 
         <!-- ==================== MAIN CONTENT AREA ==================== -->
-        <main class="main-content flex-grow-1" [ngClass]="busViewMode === 'seat-selection' ? 'p-2 px-md-3 py-md-1' : 'p-4'" style="background-color: #F5F9FE; min-width: 0;">
+        <main class="main-content flex-grow-1" [ngClass]="busViewMode === 'seat-selection' ? 'p-2 px-md-3 py-md-1' : 'p-3 p-md-4'" style="background-color: #F5F9FE; min-width: 0;">
+
+          <!-- Non-Blocking Dashboard Toast / Status Banner -->
+          <div *ngIf="dashboardNotice"
+               class="alert border-0 shadow-sm rounded-4 d-flex align-items-center justify-content-between gap-2 mb-3"
+               [ngClass]="{
+                 'alert-success': dashboardNotice.type === 'success',
+                 'alert-info': dashboardNotice.type === 'info',
+                 'alert-danger': dashboardNotice.type === 'danger'
+               }"
+               role="status">
+            <div class="d-flex align-items-center gap-2 small fw-semibold">
+              <i class="fa-solid" [ngClass]="{
+                'fa-circle-check text-success': dashboardNotice.type === 'success',
+                'fa-circle-info text-info': dashboardNotice.type === 'info',
+                'fa-circle-exclamation text-danger': dashboardNotice.type === 'danger'
+              }"></i>
+              <span>{{ dashboardNotice.message }}</span>
+            </div>
+            <button type="button" class="btn-close btn-sm" aria-label="Dismiss notification" (click)="dashboardNotice = null"></button>
+          </div>
 
           <!-- Inline Guest Sign-In Notice Banner (when guest triggers a member-only action like Save) -->
           <div *ngIf="!currentUser && guestPromptNotice" class="alert alert-primary border-0 shadow-sm rounded-4 d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
@@ -177,9 +214,19 @@ export { Destination, DestinationAttraction };
           <!-- #################### TAB 0: DASHBOARD #################### -->
           <div *ngIf="activeTab === 'dashboard'">
             <!-- Greeting Header -->
-            <div class="greeting-section mb-4">
-              <h1 class="greeting-title fw-bold text-navy mb-1">Hi, {{ getFirstName() }}! 👋</h1>
-              <p class="greeting-subtitle text-muted mb-0">Where would you like to go next?</p>
+            <div class="greeting-section d-flex align-items-center gap-3 mb-4">
+              <div *ngIf="currentUser" class="overview-avatar-circle d-flex align-items-center justify-content-center overflow-hidden shadow-sm">
+                <img *ngIf="resolvedProfileAvatarUrl && !overviewAvatarFailed"
+                     [src]="resolvedProfileAvatarUrl"
+                     [alt]="(currentUser.fullName || 'Traveller') + ' photo'"
+                     class="w-100 h-100 object-fit-cover"
+                     (error)="overviewAvatarFailed = true">
+                <span *ngIf="!resolvedProfileAvatarUrl || overviewAvatarFailed">{{ getUserInitials() }}</span>
+              </div>
+              <div>
+                <h1 class="greeting-title fw-bold text-navy mb-1">Hi, {{ getFirstName() }}! 👋</h1>
+                <p class="greeting-subtitle text-muted mb-0">Where would you like to go next?</p>
+              </div>
             </div>
 
             <!-- Two Hero Booking Cards -->
@@ -625,6 +672,7 @@ export { Destination, DestinationAttraction };
                       [savedBusIds]="savedBusIds"
                       [seatList]="seatList"
                       [isLoadingSeats]="isLoadingSeats"
+                      [travellerPreferences]="preferencesModel"
                       (sortChange)="busSortBy = $event; applyFilters()"
                       (pageChange)="setBusPage($event)"
                       (clearFilters)="clearAllBusFilters()"
@@ -654,6 +702,9 @@ export { Destination, DestinationAttraction };
                 [selectedBoardingPoint]="selectedBoardingPoint"
                 [selectedDroppingPoint]="selectedDroppingPoint"
                 [currentUser]="currentUser"
+                [travellerProfile]="profileData"
+                [travellerPreferences]="preferencesModel"
+                [coTravellers]="coTravellersList"
                 [resumeStage]="resumeBusStage"
                 [resumeFromOrder]="resumeBusFromOrder"
                 [resumeToOrder]="resumeBusToOrder"
@@ -681,6 +732,8 @@ export { Destination, DestinationAttraction };
               *ngIf="hotelBookingStage === 'guests'"
               [staySummary]="guestAllocationSummary"
               [requestedHotelId]="selectedHotelId"
+              [travellerProfile]="profileData"
+              [coTravellers]="coTravellersList"
               (backToRoomSelection)="onBackFromGuestAllocation()"
               (continueToReservationReview)="onProceedToReservationReview($event)"
             ></app-guest-allocation-page>
@@ -872,6 +925,7 @@ export { Destination, DestinationAttraction };
                       [sortBy]="hotelSortBy"
                       [pageSize]="hotelPageSize"
                       [currentPage]="hotelCurrentPage"
+                      [travellerPreferences]="preferencesModel"
                       (sortByChange)="onHotelSortChange($event)"
                       (pageChange)="hotelCurrentPage = $event"
                       (clearFilters)="onHotelClearAllFilters()"
@@ -909,6 +963,7 @@ export { Destination, DestinationAttraction };
                 [paginationStartItem]="paginationStartItem"
                 [paginationEndItem]="paginationEndItem"
                 [pageNumbers]="paginationPagesList"
+                [reviewedBookingRefs]="reviewedBookingRefs"
                 (categoryTabChange)="setBookingCategoryTab($event)"
                 (searchQueryChange)="bookingSearchQuery = $event; bookingCurrentPage = 1"
                 (fromDateChange)="bookingFromDate = $event; onFromDateChange()"
@@ -947,13 +1002,13 @@ export { Destination, DestinationAttraction };
                 </div>
               </div>
 
-              <div *ngIf="favouritesList.length === 0" class="alert alert-info rounded-4 border-0 p-4 text-center shadow-sm">
+              <div *ngIf="filteredFavouritesList.length === 0" class="alert alert-info rounded-4 border-0 p-4 text-center shadow-sm">
                 <i class="fa-regular fa-heart fs-2 mb-2 opacity-50"></i>
-                <p class="mb-0">No saved items found. Bookmark destinations, buses, or hotels to access them quickly anytime!</p>
+                <p class="mb-0">No saved items found{{ favouriteFilter ? ' in this category' : '' }}. Bookmark destinations, buses, or hotels to access them quickly anytime!</p>
               </div>
 
               <div class="row g-3">
-                <div *ngFor="let f of favouritesList" class="col-md-6">
+                <div *ngFor="let f of filteredFavouritesList" class="col-md-6">
                   <div class="card bg-white rounded-4 border shadow-sm p-3 h-100 d-flex flex-column justify-content-between">
                     <div class="d-flex justify-content-between align-items-start mb-2">
                       <div>
@@ -961,19 +1016,19 @@ export { Destination, DestinationAttraction };
                         <h6 class="fw-bold text-navy mb-1">{{ f.title }}</h6>
                         <small class="text-muted">{{ f.subtitle }}</small>
                       </div>
-                      <button class="btn btn-link text-danger p-0 border-0" (click)="removeFavourite(f.id)" title="Remove">
+                      <button class="btn btn-link text-danger p-0 border-0" (click)="removeFavourite(f.id)" title="Remove from Saved" aria-label="Remove from Saved">
                         <i class="fa-solid fa-trash-can"></i>
                       </button>
                     </div>
                     <div class="pt-2 border-top d-flex justify-content-end">
-                      <button *ngIf="f.itemType === 'BUS' || f.itemType === 'ROUTE'" class="btn btn-primary btn-sm rounded-pill px-3" (click)="switchTab('bus')">
-                        Search Buses
+                      <button *ngIf="f.itemType === 'BUS' || f.itemType === 'ROUTE'" class="btn btn-primary btn-sm rounded-pill px-3" (click)="openSavedItem(f)">
+                        <i class="fa-solid fa-bus me-1"></i>Search Buses
                       </button>
-                      <button *ngIf="f.itemType === 'HOTEL'" class="btn btn-primary btn-sm rounded-pill px-3" (click)="switchTab('hotel')">
-                        Search Hotels
+                      <button *ngIf="f.itemType === 'HOTEL'" class="btn btn-primary btn-sm rounded-pill px-3" (click)="openSavedItem(f)">
+                        <i class="fa-solid fa-hotel me-1"></i>View Hotel
                       </button>
-                      <button *ngIf="f.itemType === 'DESTINATION'" class="btn btn-primary btn-sm rounded-pill px-3" (click)="openSavedDestination(f.title)">
-                        View Destination
+                      <button *ngIf="f.itemType === 'DESTINATION'" class="btn btn-primary btn-sm rounded-pill px-3" (click)="openSavedItem(f)">
+                        <i class="fa-solid fa-location-dot me-1"></i>View Destination
                       </button>
                     </div>
                   </div>
@@ -992,71 +1047,587 @@ export { Destination, DestinationAttraction };
           <!-- #################### TAB 5: PROFILE #################### -->
           <div *ngIf="activeTab === 'profile'">
             <ng-container *ngIf="currentUser; else guestProfileTab">
-              <div class="card bg-white rounded-4 border shadow-sm p-4">
-                <div class="d-flex justify-content-between align-items-center mb-4">
-                  <h4 class="fw-bold text-navy mb-0"><i class="fa-regular fa-user text-primary me-2"></i>Traveller Profile</h4>
-                  <span class="badge" [class.bg-success]="profileData?.profileComplete" [class.bg-warning]="!profileData?.profileComplete">
-                    {{ profileData?.profileComplete ? 'Complete Profile' : 'Profile Incomplete' }}
-                  </span>
+              <div class="d-flex flex-column gap-4">
+
+                <!-- PROFILE HERO BANNER (Photo + Identity + Completion) -->
+                <div class="card profile-hero-card border-0 rounded-4 shadow-sm overflow-hidden">
+                  <div class="card-body p-4 p-lg-4">
+                    <div class="row align-items-center g-4">
+                      <div class="col-auto">
+                        <div class="profile-avatar-wrap position-relative">
+                          <div class="profile-avatar-lg d-flex align-items-center justify-content-center overflow-hidden shadow">
+                            <img *ngIf="resolvedProfileAvatarUrl && !profileAvatarFailed"
+                                 [src]="resolvedProfileAvatarUrl"
+                                 [alt]="currentUser.fullName + ' profile picture'"
+                                 class="w-100 h-100 object-fit-cover"
+                                 (error)="profileAvatarFailed = true">
+                            <span *ngIf="!resolvedProfileAvatarUrl || profileAvatarFailed" class="fs-2 fw-bold text-white">
+                              {{ getUserInitials() }}
+                            </span>
+                          </div>
+                          <button type="button"
+                                  class="btn btn-light btn-sm rounded-circle shadow position-absolute bottom-0 end-0 border"
+                                  title="Upload or change profile picture"
+                                  [disabled]="isUploadingPhoto"
+                                  (click)="profilePhotoInput.click()">
+                            <i class="fa-solid" [ngClass]="isUploadingPhoto ? 'fa-spinner fa-spin' : 'fa-camera text-primary'"></i>
+                          </button>
+                          <input #profilePhotoInput
+                                 type="file"
+                                 class="d-none"
+                                 accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                                 (change)="onProfilePhotoSelected($event)">
+                        </div>
+                      </div>
+
+                      <div class="col">
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                          <h4 class="fw-bold text-navy mb-0">{{ currentUser.fullName }}</h4>
+                          <span class="badge rounded-pill bg-primary-subtle text-primary fw-semibold px-3 py-1">
+                            <i class="fa-solid fa-shield-check me-1"></i>Verified Traveller
+                          </span>
+                          <span class="badge rounded-pill px-3 py-1"
+                                [ngClass]="profileCompletionScore >= 80 ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning-emphasis'">
+                            {{ profileCompletionScore >= 80 ? 'Complete Profile' : 'Setup In Progress' }}
+                          </span>
+                        </div>
+                        <div class="text-muted small d-flex flex-wrap align-items-center gap-3 mb-3">
+                          <span><i class="fa-regular fa-envelope me-1 text-primary"></i>{{ currentUser.email }}</span>
+                          <span *ngIf="profileData?.mobileNumber"><i class="fa-solid fa-phone me-1 text-primary"></i>{{ profileData.mobileNumber }}</span>
+                          <span *ngIf="profileData?.city"><i class="fa-solid fa-location-dot me-1 text-primary"></i>{{ profileData.city }}<ng-container *ngIf="profileData?.state">, {{ profileData.state }}</ng-container></span>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                          <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold"
+                                  [disabled]="isUploadingPhoto"
+                                  (click)="profilePhotoInput.click()">
+                            <i class="fa-solid fa-upload me-1"></i>{{ profileData?.profilePictureUrl ? 'Change Photo' : 'Upload Photo' }}
+                          </button>
+                          <button *ngIf="profileData?.profilePictureUrl"
+                                  type="button"
+                                  class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+                                  [disabled]="isUploadingPhoto"
+                                  (click)="removeProfilePhoto()">
+                            <i class="fa-regular fa-trash-can me-1"></i>Remove Photo
+                          </button>
+                          <span class="text-muted smaller">JPG, PNG, or WEBP • Max 1 MB</span>
+                        </div>
+                        <div *ngIf="photoUploadError" class="text-danger small fw-semibold mt-2">
+                          <i class="fa-solid fa-circle-exclamation me-1"></i>{{ photoUploadError }}
+                        </div>
+                      </div>
+
+                      <div class="col-lg-4">
+                        <div class="bg-light rounded-4 p-3 border">
+                          <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="small fw-bold text-navy">Profile Completeness</span>
+                            <span class="small fw-bold text-primary">{{ profileCompletionScore }}%</span>
+                          </div>
+                          <div class="progress rounded-pill mb-2" style="height: 8px;">
+                            <div class="progress-bar rounded-pill"
+                                 role="progressbar"
+                                 [ngClass]="profileCompletionScore >= 80 ? 'bg-success' : 'bg-primary'"
+                                 [style.width.%]="profileCompletionScore"></div>
+                          </div>
+                          <div *ngIf="missingProfileHints.length > 0" class="d-flex flex-wrap gap-1">
+                            <span *ngFor="let hint of missingProfileHints" class="badge bg-white text-secondary border fw-normal smaller">
+                              + {{ hint }}
+                            </span>
+                          </div>
+                          <div *ngIf="missingProfileHints.length === 0" class="text-success smaller fw-semibold">
+                            <i class="fa-solid fa-circle-check me-1"></i>All key details added for express checkouts!
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
-                <form (ngSubmit)="saveProfile()" class="row g-3">
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Full Name</label>
-                    <input type="text" class="form-control rounded-3" [value]="currentUser?.fullName" disabled>
+                <!-- PROFILE CATEGORIZED DETAILS FORM (a, b, c, d) -->
+                <form (ngSubmit)="saveProfile()" class="d-flex flex-column gap-4">
+                  <div *ngIf="profileValidationError" class="alert alert-danger border-0 rounded-4 shadow-sm mb-0 d-flex align-items-center justify-content-between">
+                    <span class="small fw-semibold"><i class="fa-solid fa-triangle-exclamation me-2"></i>{{ profileValidationError }}</span>
+                    <button type="button" class="btn-close btn-sm" aria-label="Close" (click)="profileValidationError = ''"></button>
                   </div>
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Email Address</label>
-                    <input type="email" class="form-control rounded-3" [value]="currentUser?.email" disabled>
+
+                  <div class="row g-4">
+                    <!-- a) Personal Details -->
+                    <div class="col-lg-6">
+                      <div class="card profile-section-card bg-white rounded-4 border shadow-sm p-4 h-100">
+                        <div class="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom">
+                          <span class="section-icon-pill bg-soft-blue text-primary"><i class="fa-regular fa-id-card"></i></span>
+                          <div>
+                            <h6 class="fw-bold text-navy mb-0">Personal Details</h6>
+                            <small class="text-muted smaller">Account name is locked to protect your bookings &amp; tickets</small>
+                          </div>
+                        </div>
+                        <div class="row g-3">
+                          <div class="col-12">
+                            <label class="form-label fw-semibold small">Full Name <span class="badge bg-light text-muted border ms-1">Account Fixed</span></label>
+                            <input type="text" class="form-control rounded-3 bg-light" [value]="currentUser.fullName" disabled>
+                          </div>
+                          <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Date of Birth</label>
+                            <input type="date" class="form-control rounded-3" [(ngModel)]="profileModel.dateOfBirth" name="dateOfBirth" [max]="todayIsoDate">
+                          </div>
+                          <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Gender</label>
+                            <select class="form-select rounded-3" [(ngModel)]="profileModel.gender" name="gender">
+                              <option value="">Select gender</option>
+                              <option value="MALE">Male</option>
+                              <option value="FEMALE">Female</option>
+                              <option value="OTHER">Other</option>
+                              <option value="PREFER_NOT_TO_SAY">Prefer not to say</option>
+                            </select>
+                          </div>
+                          <div class="col-12">
+                            <label class="form-label fw-semibold small">Nationality</label>
+                            <select class="form-select rounded-3" [(ngModel)]="profileModel.nationality" name="nationality">
+                              <option value="">Select nationality</option>
+                              <option value="Indian">Indian</option>
+                              <option value="NRI / OCI">NRI / OCI</option>
+                              <option value="American">American</option>
+                              <option value="British">British</option>
+                              <option value="Australian">Australian</option>
+                              <option value="Singaporean">Singaporean</option>
+                              <option value="Other">Other</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- c) Contact & Emergency Details -->
+                    <div class="col-lg-6">
+                      <div class="card profile-section-card bg-white rounded-4 border shadow-sm p-4 h-100">
+                        <div class="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom">
+                          <span class="section-icon-pill bg-soft-green text-success"><i class="fa-solid fa-phone-volume"></i></span>
+                          <div>
+                            <h6 class="fw-bold text-navy mb-0">Contact &amp; Emergency Details</h6>
+                            <small class="text-muted smaller">Used for SMS/email boarding alerts and ticket auto-fill</small>
+                          </div>
+                        </div>
+                        <div class="row g-3">
+                          <div class="col-12">
+                            <label class="form-label fw-semibold small">Email ID <span class="badge bg-light text-muted border ms-1">Account Fixed</span></label>
+                            <input type="email" class="form-control rounded-3 bg-light" [value]="currentUser.email" disabled>
+                          </div>
+                          <div class="col-12">
+                            <label class="form-label fw-semibold small">Mobile Number (India)</label>
+                            <div class="input-group">
+                              <span class="input-group-text bg-light fw-semibold text-navy">+91</span>
+                              <input type="tel"
+                                     class="form-control"
+                                     [(ngModel)]="profileMobileDigits"
+                                     name="profileMobileDigits"
+                                     maxlength="10"
+                                     placeholder="10-digit mobile number (e.g., 9876543210)">
+                            </div>
+                          </div>
+                          <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Emergency Contact Name</label>
+                            <input type="text" class="form-control rounded-3" [(ngModel)]="profileModel.emergencyContactName" name="emergencyContactName" placeholder="Parent / Spouse / Friend">
+                          </div>
+                          <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Emergency Contact Number</label>
+                            <div class="input-group">
+                              <span class="input-group-text bg-light fw-semibold text-navy">+91</span>
+                              <input type="tel"
+                                     class="form-control"
+                                     [(ngModel)]="emergencyMobileDigits"
+                                     name="emergencyMobileDigits"
+                                     maxlength="10"
+                                     placeholder="10-digit number">
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- b) Address Details -->
+                    <div class="col-lg-6">
+                      <div class="card profile-section-card bg-white rounded-4 border shadow-sm p-4 h-100">
+                        <div class="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom">
+                          <span class="section-icon-pill bg-soft-amber text-warning-emphasis"><i class="fa-solid fa-location-dot"></i></span>
+                          <div>
+                            <h6 class="fw-bold text-navy mb-0">Address Details</h6>
+                            <small class="text-muted smaller">Your primary residential address for billing &amp; check-in records</small>
+                          </div>
+                        </div>
+                        <div class="row g-3">
+                          <div class="col-12">
+                            <label class="form-label fw-semibold small">Locality / Street &amp; Area</label>
+                            <input type="text" class="form-control rounded-3" [(ngModel)]="profileModel.locality" name="locality" placeholder="Flat/House No., Street, Landmark, Locality">
+                          </div>
+                          <div class="col-md-4">
+                            <label class="form-label fw-semibold small">City</label>
+                            <input type="text" class="form-control rounded-3" [(ngModel)]="profileModel.city" name="city" placeholder="City">
+                          </div>
+                          <div class="col-md-4">
+                            <label class="form-label fw-semibold small">State</label>
+                            <input type="text" class="form-control rounded-3" [(ngModel)]="profileModel.state" name="state" placeholder="State">
+                          </div>
+                          <div class="col-md-4">
+                            <label class="form-label fw-semibold small">Pincode</label>
+                            <input type="text" class="form-control rounded-3" [(ngModel)]="profileModel.pincode" name="pincode" maxlength="6" placeholder="6-digit PIN">
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- d) Traveller Document Details -->
+                    <div class="col-lg-6">
+                      <div class="card profile-section-card bg-white rounded-4 border shadow-sm p-4 h-100">
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
+                          <div class="d-flex align-items-center gap-2">
+                            <span class="section-icon-pill bg-soft-pink text-danger"><i class="fa-solid fa-passport"></i></span>
+                            <div>
+                              <h6 class="fw-bold text-navy mb-0">Traveller Document Details</h6>
+                              <small class="text-muted smaller">Validated by document format • Masked by default for privacy</small>
+                            </div>
+                          </div>
+                        </div>
+                        <div class="row g-3">
+                          <div class="col-md-5">
+                            <label class="form-label fw-semibold small">ID Proof Type</label>
+                            <select class="form-select rounded-3"
+                                    [(ngModel)]="profileModel.idProofType"
+                                    name="idProofType"
+                                    (ngModelChange)="onProfileIdProofTypeChange()">
+                              <option value="">Select ID Proof</option>
+                              <option *ngFor="let opt of idProofOptions" [value]="opt.value">{{ opt.label }}</option>
+                            </select>
+                          </div>
+                          <div class="col-md-7">
+                            <label class="form-label fw-semibold small">ID Proof Number</label>
+
+                            <!-- Masked View when saved & not editing -->
+                            <div *ngIf="profileData?.idProofNumber && !isEditingIdProof && !showProfileIdProofPlain"
+                                 class="id-proof-mask-box d-flex align-items-center justify-content-between rounded-3 border px-3 py-2 bg-light">
+                              <span class="fw-semibold text-navy letter-spacing-1">{{ getMaskedProfileIdProof() }}</span>
+                              <div class="d-flex align-items-center gap-1">
+                                <button type="button" class="btn btn-sm btn-link text-primary p-1" title="Reveal ID number" (click)="showProfileIdProofPlain = true">
+                                  <i class="fa-regular fa-eye"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-link text-secondary p-1" title="Edit ID proof" (click)="isEditingIdProof = true; showProfileIdProofPlain = true">
+                                  <i class="fa-regular fa-pen-to-square"></i>
+                                </button>
+                              </div>
+                            </div>
+
+                            <!-- Revealed or Edit Mode -->
+                            <div *ngIf="!profileData?.idProofNumber || isEditingIdProof || showProfileIdProofPlain">
+                              <div class="input-group">
+                                <input type="text"
+                                       class="form-control"
+                                       [(ngModel)]="profileModel.idProofNumber"
+                                       name="idProofNumber"
+                                       [readonly]="!!(profileData?.idProofNumber && !isEditingIdProof)"
+                                       [placeholder]="getIdProofPlaceholder(profileModel.idProofType)"
+                                       (ngModelChange)="isEditingIdProof = true">
+                                <button *ngIf="profileData?.idProofNumber"
+                                        type="button"
+                                        class="btn btn-outline-secondary"
+                                        title="Mask ID number"
+                                        (click)="showProfileIdProofPlain = false; isEditingIdProof = false">
+                                  <i class="fa-regular fa-eye-slash"></i>
+                                </button>
+                              </div>
+                            </div>
+
+                            <small class="text-muted smaller d-block mt-1">
+                              {{ getIdProofHelper(profileModel.idProofType) }}
+                            </small>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Date of Birth</label>
-                    <input type="date" class="form-control rounded-3" [(ngModel)]="profileModel.dateOfBirth" name="dateOfBirth">
-                  </div>
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Gender</label>
-                    <select class="form-select rounded-3" [(ngModel)]="profileModel.gender" name="gender">
-                      <option value="MALE">Male</option>
-                      <option value="FEMALE">Female</option>
-                      <option value="OTHER">Other</option>
-                    </select>
-                  </div>
-                  <div class="col-12">
-                    <label class="form-label fw-semibold small">Residential Address</label>
-                    <input type="text" class="form-control rounded-3" [(ngModel)]="profileModel.address" name="address" placeholder="Flat, Street, Area">
-                  </div>
-                  <div class="col-md-4">
-                    <label class="form-label fw-semibold small">City</label>
-                    <input type="text" class="form-control rounded-3" [(ngModel)]="profileModel.city" name="city">
-                  </div>
-                  <div class="col-md-4">
-                    <label class="form-label fw-semibold small">State</label>
-                    <input type="text" class="form-control rounded-3" [(ngModel)]="profileModel.state" name="state">
-                  </div>
-                  <div class="col-md-4">
-                    <label class="form-label fw-semibold small">Pincode</label>
-                    <input type="text" class="form-control rounded-3" [(ngModel)]="profileModel.pincode" name="pincode">
-                  </div>
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Emergency Contact Name</label>
-                    <input type="text" class="form-control rounded-3" [(ngModel)]="profileModel.emergencyContactName" name="emergencyContactName">
-                  </div>
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Emergency Contact Phone</label>
-                    <input type="text" class="form-control rounded-3" [(ngModel)]="profileModel.emergencyContactPhone" name="emergencyContactPhone">
-                  </div>
-                  <div class="col-12 text-end mt-4">
-                    <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
-                      <i class="fa-solid fa-floppy-disk me-1"></i> Save Changes
+
+                  <div class="d-flex justify-content-end">
+                    <button type="submit" class="btn btn-primary rounded-pill px-4 py-2 fw-bold shadow-sm" [disabled]="isSavingProfile">
+                      <i class="fa-solid" [ngClass]="isSavingProfile ? 'fa-spinner fa-spin me-2' : 'fa-floppy-disk me-2'"></i>
+                      {{ isSavingProfile ? 'Saving...' : 'Save Profile Details' }}
                     </button>
                   </div>
                 </form>
+
+                <!-- e) TRAVEL PREFERENCES (BUS + HOTEL) -->
+                <div class="card profile-section-card bg-white rounded-4 border shadow-sm p-4">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="section-icon-pill bg-soft-blue text-primary"><i class="fa-solid fa-sliders"></i></span>
+                      <div>
+                        <h5 class="fw-bold text-navy mb-0">Travel Preferences</h5>
+                        <small class="text-muted smaller">Used to badge matching Bus/Hotel search results and highlight preferred seats</small>
+                      </div>
+                    </div>
+                  </div>
+
+                  <form (ngSubmit)="savePreferences()">
+                    <div class="row g-4">
+                      <!-- Bus Preferences -->
+                      <div class="col-lg-6">
+                        <div class="bg-light rounded-4 p-3 border h-100">
+                          <h6 class="fw-bold text-navy mb-3"><i class="fa-solid fa-bus text-primary me-2"></i>Bus Preferences</h6>
+                          <div class="row g-3">
+                            <div class="col-sm-6">
+                              <label class="form-label fw-semibold small">Seat Position</label>
+                              <select class="form-select rounded-3" [(ngModel)]="preferencesModel.seatPreference" name="prefSeat">
+                                <option value="WINDOW">Window Seat</option>
+                                <option value="AISLE">Aisle Seat</option>
+                                <option value="NO_PREFERENCE">No Preference</option>
+                              </select>
+                            </div>
+                            <div class="col-sm-6">
+                              <label class="form-label fw-semibold small">Deck / Berth</label>
+                              <select class="form-select rounded-3" [(ngModel)]="preferencesModel.berthPreference" name="prefBerth">
+                                <option value="LOWER">Lower Deck / Berth</option>
+                                <option value="UPPER">Upper Deck / Berth</option>
+                                <option value="NO_PREFERENCE">No Preference</option>
+                              </select>
+                            </div>
+                            <div class="col-sm-6">
+                              <label class="form-label fw-semibold small">Bus Layout Type</label>
+                              <select class="form-select rounded-3" [(ngModel)]="preferencesModel.busTypePreference" name="prefBusType">
+                                <option value="NO_PREFERENCE">No Preference</option>
+                                <option value="SEATER">Seater</option>
+                                <option value="SLEEPER">Sleeper</option>
+                                <option value="SEATER_CUM_SLEEPER">Seater Cum Sleeper</option>
+                              </select>
+                            </div>
+                            <div class="col-sm-6">
+                              <label class="form-label fw-semibold small">Climate Control</label>
+                              <select class="form-select rounded-3" [(ngModel)]="preferencesModel.busAcPreference" name="prefBusAc">
+                                <option value="NO_PREFERENCE">No Preference</option>
+                                <option value="AC">AC Buses Only</option>
+                                <option value="NON_AC">Non-AC Buses</option>
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <!-- Hotel Preferences -->
+                      <div class="col-lg-6">
+                        <div class="bg-light rounded-4 p-3 border h-100">
+                          <h6 class="fw-bold text-navy mb-3"><i class="fa-solid fa-hotel text-primary me-2"></i>Hotel Preferences</h6>
+                          <div class="row g-3">
+                            <div class="col-sm-6">
+                              <label class="form-label fw-semibold small">Room Category</label>
+                              <select class="form-select rounded-3" [(ngModel)]="preferencesModel.hotelRoomTypePreference" name="prefHotelRoom">
+                                <option value="NO_PREFERENCE">No Preference</option>
+                                <option value="STANDARD">Standard Room</option>
+                                <option value="DELUXE">Deluxe Room</option>
+                                <option value="SUITE">Suite</option>
+                                <option value="FAMILY">Family Room</option>
+                              </select>
+                            </div>
+                            <div class="col-sm-6">
+                              <label class="form-label fw-semibold small">Bed Type</label>
+                              <select class="form-select rounded-3" [(ngModel)]="preferencesModel.hotelBedPreference" name="prefHotelBed">
+                                <option value="NO_PREFERENCE">No Preference</option>
+                                <option value="KING">King Bed</option>
+                                <option value="QUEEN">Queen Bed</option>
+                                <option value="TWIN">Twin Beds</option>
+                              </select>
+                            </div>
+                            <div class="col-sm-6">
+                              <label class="form-label fw-semibold small">Meal / Board Plan</label>
+                              <select class="form-select rounded-3" [(ngModel)]="preferencesModel.hotelMealPreference" name="prefHotelMeal">
+                                <option value="NO_PREFERENCE">No Preference</option>
+                                <option value="ROOM_ONLY">Room Only</option>
+                                <option value="BREAKFAST_INCLUDED">Breakfast Included</option>
+                                <option value="HALF_BOARD">Half Board (Breakfast + Dinner)</option>
+                              </select>
+                            </div>
+                            <div class="col-sm-6">
+                              <label class="form-label fw-semibold small">Dietary Preference</label>
+                              <select class="form-select rounded-3" [(ngModel)]="preferencesModel.mealPreference" name="prefDiet">
+                                <option value="VEG">Vegetarian</option>
+                                <option value="NON_VEG">Non-Vegetarian</option>
+                                <option value="JAIN">Jain Meal</option>
+                                <option value="ANY">Any / No Preference</option>
+                              </select>
+                            </div>
+                            <div class="col-12">
+                              <div class="form-check form-switch mt-1">
+                                <input class="form-check-input" type="checkbox" id="prefNonSmoking" [(ngModel)]="preferencesModel.nonSmokingRoom" name="nonSmokingRoom">
+                                <label class="form-check-label small fw-semibold" for="prefNonSmoking">Prefer Non-Smoking Hotel Rooms</label>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="d-flex justify-content-end mt-3">
+                      <button type="submit" class="btn btn-outline-primary rounded-pill px-4 fw-bold">
+                        <i class="fa-solid fa-floppy-disk me-2"></i>Save Travel Preferences
+                      </button>
+                    </div>
+                  </form>
+                </div>
+
+                <!-- f) CO-TRAVELLER MASTER LIST -->
+                <div class="card profile-section-card bg-white rounded-4 border shadow-sm p-4">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="section-icon-pill bg-soft-blue text-primary"><i class="fa-solid fa-users"></i></span>
+                      <div>
+                        <h5 class="fw-bold text-navy mb-0">
+                          Co-Travellers Master List
+                          <span class="badge rounded-pill bg-light text-navy border ms-2 small">{{ coTravellersList.length }}</span>
+                        </h5>
+                        <small class="text-muted smaller">Save family &amp; frequent companions for 1-click filling during Bus &amp; Hotel bookings</small>
+                      </div>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold" (click)="openCoTravellerForm()">
+                      <i class="fa-solid fa-user-plus me-1"></i>Add Co-Traveller
+                    </button>
+                  </div>
+
+                  <!-- Inline Add/Edit Co-Traveller Form -->
+                  <div *ngIf="showCoTravellerForm" class="bg-light rounded-4 border p-4 mb-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                      <h6 class="fw-bold text-navy mb-0">
+                        <i class="fa-solid fa-user-pen text-primary me-2"></i>
+                        {{ editingCoTravellerId ? 'Edit Co-Traveller' : 'New Co-Traveller' }}
+                      </h6>
+                      <button type="button" class="btn-close btn-sm" aria-label="Close co-traveller form" (click)="cancelCoTravellerForm()"></button>
+                    </div>
+
+                    <div *ngIf="coTravellerError" class="alert alert-danger border-0 py-2 px-3 small mb-3">
+                      <i class="fa-solid fa-circle-exclamation me-1"></i>{{ coTravellerError }}
+                    </div>
+
+                    <form (ngSubmit)="saveCoTraveller()" class="row g-3">
+                      <div class="col-md-5">
+                        <label class="form-label fw-semibold small">Full Name <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control rounded-3" [(ngModel)]="coTravellerForm.fullName" name="coName" required placeholder="Companion full name">
+                      </div>
+                      <div class="col-md-3">
+                        <label class="form-label fw-semibold small">Date of Birth <span class="text-danger">*</span></label>
+                        <input type="date"
+                               class="form-control rounded-3"
+                               [(ngModel)]="coTravellerForm.dateOfBirth"
+                               name="coDob"
+                               [max]="todayIsoDate"
+                               (ngModelChange)="onCoTravellerDobChange($event)">
+                      </div>
+                      <div class="col-md-2">
+                        <label class="form-label fw-semibold small">Age</label>
+                        <input type="number" class="form-control rounded-3 bg-white" [(ngModel)]="coTravellerForm.age" name="coAge" min="0" max="120" [readonly]="!!coTravellerForm.dateOfBirth" placeholder="Auto">
+                      </div>
+                      <div class="col-md-2">
+                        <label class="form-label fw-semibold small">Gender <span class="text-danger">*</span></label>
+                        <select class="form-select rounded-3" [(ngModel)]="coTravellerForm.gender" name="coGender" required>
+                          <option value="MALE">Male</option>
+                          <option value="FEMALE">Female</option>
+                          <option value="OTHER">Other</option>
+                        </select>
+                      </div>
+                      <div class="col-md-4">
+                        <label class="form-label fw-semibold small">Relationship <span class="text-muted fw-normal">(Optional)</span></label>
+                        <select class="form-select rounded-3" [(ngModel)]="coTravellerForm.relationship" name="coRelation">
+                          <option value="">Not specified</option>
+                          <option value="SPOUSE">Spouse</option>
+                          <option value="CHILD">Child</option>
+                          <option value="PARENT">Parent</option>
+                          <option value="SIBLING">Sibling</option>
+                          <option value="FRIEND">Friend</option>
+                          <option value="OTHER">Other</option>
+                        </select>
+                      </div>
+                      <div class="col-md-4">
+                        <label class="form-label fw-semibold small">ID Proof Type <span class="text-muted fw-normal">(Optional)</span></label>
+                        <select class="form-select rounded-3" [(ngModel)]="coTravellerForm.idProofType" name="coIdType">
+                          <option value="">None</option>
+                          <option *ngFor="let opt of idProofOptions" [value]="opt.value">{{ opt.label }}</option>
+                        </select>
+                      </div>
+                      <div class="col-md-4">
+                        <label class="form-label fw-semibold small">ID Proof Number <span class="text-muted fw-normal">(Optional)</span></label>
+                        <input type="text"
+                               class="form-control rounded-3"
+                               [(ngModel)]="coTravellerForm.idProofNumber"
+                               name="coIdNum"
+                               [disabled]="!coTravellerForm.idProofType"
+                               [placeholder]="getIdProofPlaceholder(coTravellerForm.idProofType)">
+                      </div>
+                      <div class="col-12 d-flex justify-content-end gap-2 mt-2">
+                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" (click)="cancelCoTravellerForm()">Cancel</button>
+                        <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" [disabled]="isSavingCoTraveller">
+                          <i class="fa-solid fa-check me-1"></i>{{ editingCoTravellerId ? 'Update Co-Traveller' : 'Save Co-Traveller' }}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+
+                  <!-- Co-Travellers List -->
+                  <div *ngIf="coTravellersList.length === 0 && !showCoTravellerForm" class="text-center py-4 text-muted">
+                    <i class="fa-solid fa-user-group fs-2 text-primary opacity-50 mb-2 d-block"></i>
+                    <p class="small mb-2">No co-travellers saved yet. Add frequent travel companions to skip re-typing passenger details at checkout.</p>
+                  </div>
+
+                  <div *ngIf="coTravellersList.length > 0" class="row g-3">
+                    <div *ngFor="let ct of coTravellersList" class="col-md-6 col-xl-4">
+                      <div class="co-traveller-card border rounded-4 p-3 h-100 d-flex flex-column justify-content-between bg-light bg-opacity-50">
+                        <div>
+                          <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div class="d-flex align-items-center gap-2">
+                              <span class="co-traveller-avatar">{{ getInitialsForName(ct.fullName) }}</span>
+                              <div>
+                                <div class="fw-bold text-navy small">{{ ct.fullName }}</div>
+                                <div class="text-muted smaller">{{ ct.age }} yrs • {{ ct.gender | titlecase }}</div>
+                              </div>
+                            </div>
+                            <span *ngIf="ct.relationship" class="badge rounded-pill bg-white border text-primary smaller">
+                              {{ ct.relationship | titlecase }}
+                            </span>
+                          </div>
+                          <div *ngIf="ct.dateOfBirth" class="text-muted smaller mb-1">
+                            <i class="fa-regular fa-calendar me-1"></i>DOB: {{ ct.dateOfBirth }}
+                          </div>
+                          <div *ngIf="ct.idProofNumber" class="text-muted smaller d-flex align-items-center gap-1">
+                            <i class="fa-regular fa-id-badge text-primary"></i>
+                            <span>{{ formatIdProofTypeLabel(ct.idProofType) }}:</span>
+                            <strong class="text-navy">
+                              {{ revealedCoTravellerIds[ct.id || 0] ? ct.idProofNumber : maskIdValue(ct.idProofType, ct.idProofNumber) }}
+                            </strong>
+                            <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-secondary"
+                                    [title]="revealedCoTravellerIds[ct.id || 0] ? 'Mask ID' : 'Reveal ID'"
+                                    (click)="toggleCoTravellerIdReveal(ct.id)">
+                              <i class="fa-regular" [ngClass]="revealedCoTravellerIds[ct.id || 0] ? 'fa-eye-slash' : 'fa-eye'"></i>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div class="d-flex justify-content-end align-items-center gap-2 mt-3 pt-2 border-top">
+                          <ng-container *ngIf="pendingDeleteCoTravellerId === ct.id; else defaultCoActions">
+                            <span class="smaller text-danger fw-semibold me-auto">Remove?</span>
+                            <button type="button" class="btn btn-danger btn-xs rounded-pill px-2 py-1 smaller" (click)="confirmDeleteCoTraveller(ct.id!)">Yes</button>
+                            <button type="button" class="btn btn-outline-secondary btn-xs rounded-pill px-2 py-1 smaller" (click)="pendingDeleteCoTravellerId = null">No</button>
+                          </ng-container>
+                          <ng-template #defaultCoActions>
+                            <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-2 py-0 smaller" (click)="openCoTravellerForm(ct)">
+                              <i class="fa-regular fa-pen-to-square me-1"></i>Edit
+                            </button>
+                            <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-2 py-0 smaller" (click)="pendingDeleteCoTravellerId = ct.id || null">
+                              <i class="fa-regular fa-trash-can me-1"></i>Remove
+                            </button>
+                          </ng-template>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
               </div>
             </ng-container>
             <ng-template #guestProfileTab>
               <ng-container *ngTemplateOutlet="guestSignInPrompt; context: {
                 title: 'Sign in to Manage Your Profile',
-                description: 'Keep your personal details and emergency contact information ready for faster checkouts.',
+                description: 'Keep your photo, personal details, ID proofs, travel preferences, and co-travellers ready for faster checkouts.',
                 icon: 'fa-regular fa-user'
               }"></ng-container>
             </ng-template>
@@ -1065,65 +1636,58 @@ export { Destination, DestinationAttraction };
           <!-- #################### TAB 6: SETTINGS #################### -->
           <div *ngIf="activeTab === 'settings'">
             <ng-container *ngIf="currentUser; else guestSettingsTab">
-              <div class="card bg-white rounded-4 border shadow-sm p-4">
-                <h4 class="fw-bold text-navy mb-4"><i class="fa-solid fa-gear text-primary me-2"></i>Preferences & Settings</h4>
-                <form (ngSubmit)="savePreferences()" class="row g-3">
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Seat Preference</label>
-                    <select class="form-select rounded-3" [(ngModel)]="preferencesModel.seatPreference" name="seatPreference">
-                      <option value="WINDOW">Window Seat</option>
-                      <option value="AISLE">Aisle Seat</option>
-                      <option value="NO_PREFERENCE">No Preference</option>
-                    </select>
+              <div class="row g-4">
+                <div class="col-lg-8">
+                  <div class="card bg-white rounded-4 border shadow-sm p-4">
+                    <h4 class="fw-bold text-navy mb-1"><i class="fa-solid fa-gear text-primary me-2"></i>Account Settings &amp; Notifications</h4>
+                    <p class="text-muted small mb-4">Manage currency display and email/SMS alert channels.</p>
+                    <form (ngSubmit)="savePreferences()" class="row g-3">
+                      <div class="col-md-6">
+                        <label class="form-label fw-semibold small">Preferred Currency</label>
+                        <select class="form-select rounded-3" [(ngModel)]="preferencesModel.preferredCurrency" name="preferredCurrency">
+                          <option value="INR">INR (₹)</option>
+                          <option value="USD">USD ($)</option>
+                          <option value="EUR">EUR (€)</option>
+                        </select>
+                      </div>
+                      <div class="col-12 mt-3">
+                        <h6 class="fw-bold text-navy mb-2">Notification Preferences</h6>
+                        <div class="form-check form-switch mb-2">
+                          <input class="form-check-input" type="checkbox" id="emailNotif" [(ngModel)]="preferencesModel.emailNotifications" name="emailNotifications">
+                          <label class="form-check-label" for="emailNotif">Receive booking confirmations &amp; updates via Email</label>
+                        </div>
+                        <div class="form-check form-switch">
+                          <input class="form-check-input" type="checkbox" id="smsNotif" [(ngModel)]="preferencesModel.smsNotifications" name="smsNotifications">
+                          <label class="form-check-label" for="smsNotif">Receive trip reminder notifications &amp; alerts via SMS</label>
+                        </div>
+                      </div>
+                      <div class="col-12 text-end mt-4">
+                        <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
+                          <i class="fa-solid fa-floppy-disk me-1"></i> Save Settings
+                        </button>
+                      </div>
+                    </form>
                   </div>
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Berth Preference</label>
-                    <select class="form-select rounded-3" [(ngModel)]="preferencesModel.berthPreference" name="berthPreference">
-                      <option value="LOWER">Lower Berth</option>
-                      <option value="UPPER">Upper Berth</option>
-                      <option value="NO_PREFERENCE">No Preference</option>
-                    </select>
-                  </div>
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Meal Preference</label>
-                    <select class="form-select rounded-3" [(ngModel)]="preferencesModel.mealPreference" name="mealPreference">
-                      <option value="VEG">Vegetarian</option>
-                      <option value="NON_VEG">Non-Vegetarian</option>
-                      <option value="JAIN">Jain Meal</option>
-                      <option value="ANY">Any / No Preference</option>
-                    </select>
-                  </div>
-                  <div class="col-md-6">
-                    <label class="form-label fw-semibold small">Preferred Currency</label>
-                    <select class="form-select rounded-3" [(ngModel)]="preferencesModel.preferredCurrency" name="preferredCurrency">
-                      <option value="INR">INR (₹)</option>
-                      <option value="USD">USD ($)</option>
-                      <option value="EUR">EUR (€)</option>
-                    </select>
-                  </div>
-                  <div class="col-12 mt-4">
-                    <h6 class="fw-bold text-navy mb-2">Notification Preferences</h6>
-                    <div class="form-check form-switch mb-2">
-                      <input class="form-check-input" type="checkbox" id="emailNotif" [(ngModel)]="preferencesModel.emailNotifications" name="emailNotifications">
-                      <label class="form-check-label" for="emailNotif">Receive booking confirmations & updates via Email</label>
+                </div>
+                <div class="col-lg-4">
+                  <div class="card bg-white rounded-4 border shadow-sm p-4 h-100 d-flex flex-column justify-content-between">
+                    <div>
+                      <h6 class="fw-bold text-navy mb-2"><i class="fa-solid fa-sliders text-primary me-2"></i>Seat &amp; Room Preferences</h6>
+                      <p class="text-muted small mb-3">
+                        Your Bus seat/berth/AC choices and Hotel room/bed/meal preferences have moved to your Profile hub for 1-click booking convenience.
+                      </p>
                     </div>
-                    <div class="form-check form-switch">
-                      <input class="form-check-input" type="checkbox" id="smsNotif" [(ngModel)]="preferencesModel.smsNotifications" name="smsNotifications">
-                      <label class="form-check-label" for="smsNotif">Receive trip reminder notifications & alerts via SMS</label>
-                    </div>
-                  </div>
-                  <div class="col-12 text-end mt-4">
-                    <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
-                      <i class="fa-solid fa-floppy-disk me-1"></i> Save Preferences
+                    <button type="button" class="btn btn-outline-primary rounded-pill px-3 fw-semibold" (click)="switchTab('profile')">
+                      Manage in My Profile <i class="fa-solid fa-arrow-right ms-1"></i>
                     </button>
                   </div>
-                </form>
+                </div>
               </div>
             </ng-container>
             <ng-template #guestSettingsTab>
               <ng-container *ngTemplateOutlet="guestSignInPrompt; context: {
-                title: 'Sign in to Customize Preferences',
-                description: 'Save your seat, berth, meal, currency, and notification preferences across trips.',
+                title: 'Sign in to Customize Settings',
+                description: 'Manage currency and email/SMS notification preferences across trips.',
                 icon: 'fa-solid fa-gear'
               }"></ng-container>
             </ng-template>
@@ -1132,51 +1696,134 @@ export { Destination, DestinationAttraction };
           <!-- #################### TAB 7: SUPPORT #################### -->
           <div *ngIf="activeTab === 'support'">
             <ng-container *ngIf="currentUser; else guestSupportTab">
-              <div class="row g-4">
-              <div class="col-md-5">
-                <div class="card bg-white rounded-4 border shadow-sm p-4 h-100">
-                  <h5 class="fw-bold text-navy mb-3"><i class="fa-solid fa-envelope-open-text text-primary me-2"></i>Create Support Ticket</h5>
-                  <form (ngSubmit)="createSupportTicket()">
-                    <div class="mb-3">
-                      <label class="form-label fw-semibold small">Category</label>
-                      <select class="form-select rounded-3" [(ngModel)]="ticketModel.category" name="category" required>
-                        <option value="BOOKING">Booking Assistance</option>
-                        <option value="CANCELLATION">Cancellation & Refund</option>
-                        <option value="PAYMENT">Payment Issue</option>
-                        <option value="GENERAL">General Inquiry</option>
-                      </select>
-                    </div>
-                    <div class="mb-3">
-                      <label class="form-label fw-semibold small">Subject</label>
-                      <input type="text" class="form-control rounded-3" [(ngModel)]="ticketModel.subject" name="subject" placeholder="Brief summary of your query" required>
-                    </div>
-                    <div class="mb-3">
-                      <label class="form-label fw-semibold small">Message</label>
-                      <textarea class="form-control rounded-3" rows="4" [(ngModel)]="ticketModel.message" name="message" placeholder="Provide full details..." required></textarea>
-                    </div>
-                    <button type="submit" class="btn btn-primary rounded-pill w-100 fw-bold">
-                      <i class="fa-solid fa-paper-plane me-1"></i> Submit Ticket
-                    </button>
-                  </form>
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 bg-white rounded-4 border shadow-sm p-3 p-md-4">
+                <div>
+                  <h4 class="fw-bold text-navy mb-1"><i class="fa-solid fa-headset text-primary me-2"></i>24/7 Traveller Support Desk</h4>
+                  <p class="text-muted small mb-0">
+                    Helpline: <strong class="text-navy">+91 9888333770</strong> • Email: <strong class="text-navy">support&#64;traveleasy.com</strong>
+                  </p>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                  <a routerLink="/faqs" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
+                    <i class="fa-regular fa-circle-question me-1"></i>FAQs
+                  </a>
+                  <a routerLink="/help-center" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold">
+                    <i class="fa-regular fa-compass me-1"></i>Help Center
+                  </a>
+                  <a routerLink="/contact" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold">
+                    <i class="fa-solid fa-phone me-1"></i>Contact Us
+                  </a>
                 </div>
               </div>
 
-              <div class="col-md-7">
-                <div class="card bg-white rounded-4 border shadow-sm p-4 h-100">
-                  <h5 class="fw-bold text-navy mb-3"><i class="fa-solid fa-list-check text-primary me-2"></i>Your Support Tickets</h5>
-                  <div *ngIf="supportTickets.length === 0" class="text-center py-4 text-muted">
-                    <i class="fa-solid fa-circle-question fs-1 mb-2 opacity-50"></i>
-                    <p>No support tickets raised yet. Our team is available 24/7 if you need assistance!</p>
+              <div class="row g-4">
+                <div class="col-lg-5">
+                  <div class="card bg-white rounded-4 border shadow-sm p-4 h-100">
+                    <h5 class="fw-bold text-navy mb-3"><i class="fa-solid fa-envelope-open-text text-primary me-2"></i>Create Support Ticket</h5>
+                    <form (ngSubmit)="createSupportTicket()">
+                      <div class="mb-3">
+                        <label class="form-label fw-semibold small">Category</label>
+                        <select class="form-select rounded-3" [(ngModel)]="ticketModel.category" name="category" required>
+                          <option value="BOOKING">Booking Assistance</option>
+                          <option value="CANCELLATION">Cancellation &amp; Refund</option>
+                          <option value="PAYMENT">Payment Issue</option>
+                          <option value="REFUND">Refund Status</option>
+                          <option value="GENERAL">General Inquiry</option>
+                        </select>
+                      </div>
+                      <div class="mb-3">
+                        <label class="form-label fw-semibold small">Booking Reference <span class="text-muted fw-normal">(Optional)</span></label>
+                        <input type="text"
+                               class="form-control rounded-3"
+                               [(ngModel)]="ticketModel.bookingRef"
+                               name="bookingRef"
+                               list="supportBookingRefsList"
+                               placeholder="e.g., BKG-1234 or Reservation Ref">
+                        <datalist id="supportBookingRefsList">
+                          <option *ngFor="let ref of supportBookingRefs" [value]="ref"></option>
+                        </datalist>
+                      </div>
+                      <div class="mb-3">
+                        <label class="form-label fw-semibold small">Subject <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control rounded-3" [(ngModel)]="ticketModel.subject" name="subject" maxlength="160" placeholder="Brief summary of your query" required>
+                      </div>
+                      <div class="mb-3">
+                        <label class="form-label fw-semibold small">Message <span class="text-danger">*</span></label>
+                        <textarea class="form-control rounded-3" rows="4" [(ngModel)]="ticketModel.message" name="message" maxlength="2000" placeholder="Provide full details..." required></textarea>
+                      </div>
+                      <button type="submit" class="btn btn-primary rounded-pill w-100 fw-bold" [disabled]="isCreatingTicket">
+                        <i class="fa-solid" [ngClass]="isCreatingTicket ? 'fa-spinner fa-spin me-1' : 'fa-paper-plane me-1'"></i>
+                        {{ isCreatingTicket ? 'Submitting...' : 'Submit Ticket' }}
+                      </button>
+                    </form>
                   </div>
-                    <div *ngFor="let t of supportTickets" class="card mb-3 p-3 border-0 bg-light rounded-4">
-                      <div class="d-flex justify-content-between align-items-start">
-                        <div>
-                          <span class="badge bg-secondary mb-1">{{ t.category }}</span>
-                          <div class="fw-bold text-dark">{{ t.subject }}</div>
-                          <small class="text-muted">Ticket Ref: {{ t.ticketRef }} | {{ t.createdAt | date:'medium' }}</small>
+                </div>
+
+                <div class="col-lg-7">
+                  <div class="card bg-white rounded-4 border shadow-sm p-4 h-100">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                      <h5 class="fw-bold text-navy mb-0">
+                        <i class="fa-solid fa-list-check text-primary me-2"></i>Your Support Tickets
+                        <span class="badge rounded-pill bg-light text-navy border ms-1 small">{{ supportTickets.length }}</span>
+                      </h5>
+                      <div class="d-flex flex-wrap gap-1">
+                        <button *ngFor="let st of ['ALL', 'OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']"
+                                type="button"
+                                class="btn btn-xs rounded-pill px-2 py-1 smaller fw-semibold"
+                                [ngClass]="supportStatusFilter === st ? 'btn-primary' : 'btn-outline-secondary'"
+                                (click)="supportStatusFilter = st">
+                          {{ st === 'IN_PROGRESS' ? 'In Progress' : (st | titlecase) }}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div *ngIf="filteredSupportTickets.length === 0" class="text-center py-4 text-muted">
+                      <i class="fa-solid fa-circle-question fs-1 mb-2 opacity-50 d-block"></i>
+                      <p class="small mb-0">
+                        {{ supportTickets.length === 0 ? 'No support tickets raised yet. Our team is available 24/7 if you need assistance!' : 'No tickets match the selected status filter.' }}
+                      </p>
+                    </div>
+
+                    <div *ngFor="let t of filteredSupportTickets" class="card mb-3 p-3 border rounded-4 bg-light bg-opacity-50">
+                      <div class="d-flex flex-wrap justify-content-between align-items-start gap-2">
+                        <div class="flex-grow-1">
+                          <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                            <span class="badge bg-secondary-subtle text-dark border smaller">{{ t.category }}</span>
+                            <span *ngIf="t.bookingRef" class="badge bg-primary-subtle text-primary border smaller">
+                              <i class="fa-solid fa-ticket me-1"></i>{{ t.bookingRef }}
+                            </span>
+                          </div>
+                          <div class="fw-bold text-navy">{{ t.subject }}</div>
+                          <small class="text-muted">Ticket Ref: {{ t.ticketRef }} • {{ t.createdAt | date:'medium' }}</small>
                           <p class="small text-secondary mb-0 mt-2">{{ t.message }}</p>
                         </div>
-                        <span class="badge" [class.bg-warning]="t.status === 'OPEN'" [class.bg-success]="t.status === 'RESOLVED'">{{ t.status }}</span>
+
+                        <div class="d-flex flex-column align-items-end gap-2">
+                          <span class="badge rounded-pill px-3 py-1"
+                                [ngClass]="{
+                                  'bg-warning-subtle text-warning-emphasis': t.status === 'OPEN',
+                                  'bg-info-subtle text-info-emphasis': t.status === 'IN_PROGRESS',
+                                  'bg-success-subtle text-success': t.status === 'RESOLVED',
+                                  'bg-secondary-subtle text-secondary': t.status === 'CLOSED'
+                                }">
+                            {{ t.status === 'IN_PROGRESS' ? 'IN PROGRESS' : t.status }}
+                          </span>
+
+                          <ng-container *ngIf="t.status !== 'CLOSED'">
+                            <ng-container *ngIf="pendingCloseTicketId === t.id; else closeTicketTrigger">
+                              <div class="d-flex align-items-center gap-1">
+                                <span class="smaller text-muted fw-semibold">Close?</span>
+                                <button type="button" class="btn btn-danger btn-xs rounded-pill px-2 py-0 smaller" (click)="confirmCloseSupportTicket(t.id)">Yes</button>
+                                <button type="button" class="btn btn-outline-secondary btn-xs rounded-pill px-2 py-0 smaller" (click)="pendingCloseTicketId = null">No</button>
+                              </div>
+                            </ng-container>
+                            <ng-template #closeTicketTrigger>
+                              <button type="button" class="btn btn-outline-secondary btn-xs rounded-pill px-2 py-0 smaller fw-semibold" (click)="pendingCloseTicketId = t.id">
+                                <i class="fa-regular fa-circle-check me-1"></i>Close Ticket
+                              </button>
+                            </ng-template>
+                          </ng-container>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -1231,31 +1878,66 @@ export { Destination, DestinationAttraction };
       </div>
 
       <!-- ==================== REVIEW MODAL ==================== -->
-      <div *ngIf="showReviewModal" class="modal fade show d-block bg-dark bg-opacity-50" tabindex="-1">
+      <div *ngIf="showReviewModal" class="modal fade show d-block bg-dark bg-opacity-50" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="reviewModalTitle">
         <div class="modal-dialog modal-dialog-centered">
           <div class="modal-content rounded-4 border-0 shadow">
             <div class="modal-header bg-primary text-white">
-              <h5 class="modal-title fw-bold"><i class="fa-solid fa-star me-2"></i>Rate & Review</h5>
-              <button type="button" class="btn-close btn-close-white" (click)="showReviewModal = false"></button>
+              <h5 id="reviewModalTitle" class="modal-title fw-bold"><i class="fa-solid fa-star me-2"></i>Rate &amp; Review</h5>
+              <button type="button" class="btn-close btn-close-white" aria-label="Close review dialog" [disabled]="isSubmittingReview" (click)="closeReviewModal()"></button>
             </div>
             <div class="modal-body p-4">
-              <h6 class="fw-bold mb-3">{{ reviewBooking?.serviceTitle }}</h6>
-              <div class="mb-3">
-                <label class="form-label fw-bold small">Rating (1 to 5 Stars)</label>
-                <select class="form-select rounded-3" [(ngModel)]="reviewRating">
-                  <option [value]="5">5 - Excellent</option>
-                  <option [value]="4">4 - Very Good</option>
-                  <option [value]="3">3 - Good</option>
-                  <option [value]="2">2 - Fair</option>
-                  <option [value]="1">1 - Poor</option>
-                </select>
+              <h6 class="fw-bold text-navy mb-1">{{ reviewBooking?.serviceTitle }}</h6>
+              <p *ngIf="reviewBooking?.bookingRef" class="text-muted smaller mb-3">Booking Ref: {{ reviewBooking.bookingRef }}</p>
+
+              <div *ngIf="reviewError" class="alert alert-danger py-2 px-3 small rounded-3 mb-3" role="alert">
+                <i class="fa-solid fa-circle-exclamation me-2"></i>{{ reviewError }}
               </div>
+
               <div class="mb-3">
-                <label class="form-label fw-bold small">Your Feedback</label>
-                <textarea class="form-control rounded-3" rows="3" [(ngModel)]="reviewComment" placeholder="Share details of your experience..."></textarea>
+                <label class="form-label fw-bold small d-block mb-2">Your Rating</label>
+                <div class="d-flex align-items-center gap-2" (mouseleave)="hoverReviewRating = 0">
+                  <button
+                    *ngFor="let star of [1, 2, 3, 4, 5]"
+                    type="button"
+                    class="btn btn-link p-1 border-0 text-decoration-none"
+                    (mouseenter)="hoverReviewRating = star"
+                    (click)="reviewRating = star; reviewError = ''"
+                    [attr.aria-label]="'Rate ' + star + ' out of 5 stars'"
+                    [attr.aria-pressed]="reviewRating === star"
+                  >
+                    <i
+                      class="fs-4"
+                      [class]="star <= (hoverReviewRating || reviewRating) ? 'fa-solid fa-star text-warning' : 'fa-regular fa-star text-muted'"
+                    ></i>
+                  </button>
+                  <span class="small fw-semibold text-secondary ms-2">{{ getReviewRatingLabel(hoverReviewRating || reviewRating) }}</span>
+                </div>
               </div>
-              <button class="btn btn-primary w-100 rounded-pill fw-bold" (click)="submitReview()">
-                Submit Review
+
+              <div class="mb-3">
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                  <label for="reviewCommentInput" class="form-label fw-bold small mb-0">Your Feedback</label>
+                  <small class="text-muted">{{ (reviewComment || '').trim().length }}/1000</small>
+                </div>
+                <textarea
+                  id="reviewCommentInput"
+                  class="form-control rounded-3"
+                  rows="3"
+                  maxlength="1000"
+                  [(ngModel)]="reviewComment"
+                  (input)="reviewError = ''"
+                  placeholder="Share details of your experience..."
+                ></textarea>
+              </div>
+
+              <button
+                type="button"
+                class="btn btn-primary w-100 rounded-pill fw-bold"
+                [disabled]="isSubmittingReview"
+                (click)="submitReview()"
+              >
+                <span *ngIf="isSubmittingReview" class="spinner-border spinner-border-sm me-2"></span>
+                {{ isSubmittingReview ? 'Submitting Review...' : 'Submit Review' }}
               </button>
             </div>
           </div>
@@ -1478,6 +2160,60 @@ export { Destination, DestinationAttraction };
     .bg-soft-green {
       background-color: #DCFCE7;
     }
+    .overview-avatar-circle {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #0875E1, #0056b3);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 1.15rem;
+      flex-shrink: 0;
+    }
+    .profile-hero-card {
+      background: linear-gradient(135deg, #FFFFFF 0%, #F8FBFF 100%);
+      border: 1px solid #E2E8F0 !important;
+    }
+    .profile-avatar-wrap {
+      width: 96px;
+      height: 96px;
+    }
+    .profile-avatar-lg {
+      width: 96px;
+      height: 96px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #0875E1, #0056b3);
+      border: 4px solid #FFFFFF;
+    }
+    .profile-section-card {
+      border-color: #E2E8F0 !important;
+    }
+    .section-icon-pill {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.95rem;
+      flex-shrink: 0;
+    }
+    .letter-spacing-1 {
+      letter-spacing: 0.06em;
+    }
+    .co-traveller-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: #E0ECFF;
+      color: #0875E1;
+      font-weight: 700;
+      font-size: 0.82rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
   `]
 })
 export class CustomerDashboardComponent implements OnInit, OnDestroy {
@@ -1487,6 +2223,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
 
   // Navigation Sidebar State (Collapsed rail by default on desktop)
   isSidebarCollapsed = true;
+  isMobileSidebarOpen = false;
 
   // Global Header State
   searchQuery = '';
@@ -1671,31 +2408,84 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   showReviewModal = false;
   reviewBooking: any = null;
   reviewRating = 5;
+  hoverReviewRating = 0;
   reviewComment = '';
+  isSubmittingReview = false;
+  reviewError = '';
+  reviewedBookingRefs: string[] = [];
 
   // Traveller Service State
   dashboardData: any = null;
-  profileData: any = null;
-  profileModel: any = {};
-  preferencesModel: any = {
+  profileData: TravellerProfile | null = null;
+  profileModel: TravellerProfile = {};
+  profileMobileDigits = '';
+  emergencyMobileDigits = '';
+  todayIsoDate = new Date().toISOString().split('T')[0];
+  idProofOptions = ID_PROOF_OPTIONS;
+  isUploadingPhoto = false;
+  photoUploadError = '';
+  profileAvatarFailed = false;
+  overviewAvatarFailed = false;
+  isSavingProfile = false;
+  profileValidationError = '';
+  showProfileIdProofPlain = false;
+  isEditingIdProof = false;
+
+  preferencesModel: TravellerPreferences = {
     seatPreference: 'WINDOW',
     berthPreference: 'LOWER',
+    busTypePreference: 'NO_PREFERENCE',
+    busAcPreference: 'NO_PREFERENCE',
+    hotelRoomTypePreference: 'NO_PREFERENCE',
+    hotelBedPreference: 'NO_PREFERENCE',
+    hotelMealPreference: 'NO_PREFERENCE',
+    nonSmokingRoom: true,
     mealPreference: 'VEG',
     preferredCurrency: 'INR',
     emailNotifications: true,
     smsNotifications: true
   };
+
+  coTravellersList: CoTraveller[] = [];
+  showCoTravellerForm = false;
+  editingCoTravellerId: number | null = null;
+  coTravellerForm: CoTraveller = {
+    fullName: '',
+    dateOfBirth: null,
+    age: 25,
+    gender: 'MALE',
+    relationship: '',
+    idProofType: '',
+    idProofNumber: ''
+  };
+  coTravellerError = '';
+  isSavingCoTraveller = false;
+  pendingDeleteCoTravellerId: number | null = null;
+  revealedCoTravellerIds: Record<number, boolean> = {};
   favouritesList: any[] = [];
   favouriteFilter = '';
+  private favouritesLoaded = false;
+  private cachedSavedHotelIds: number[] = [];
+  private cachedSavedBusIds: number[] = [];
+
+  get filteredFavouritesList(): any[] {
+    if (!this.favouriteFilter) {
+      return this.favouritesList;
+    }
+    if (this.favouriteFilter === 'BUS') {
+      return this.favouritesList.filter((f: any) => f.itemType === 'BUS' || f.itemType === 'ROUTE');
+    }
+    return this.favouritesList.filter((f: any) => f.itemType === this.favouriteFilter);
+  }
 
   get savedHotelIds(): number[] {
-    if (!this.favouritesList) return [];
-    return this.favouritesList
-      .filter((f: any) => f.itemType === 'HOTEL' && f.itemId != null)
-      .map((f: any) => f.itemId);
+    return this.cachedSavedHotelIds;
   }
   supportTickets: any[] = [];
-  ticketModel: any = { category: 'BOOKING', subject: '', message: '' };
+  ticketModel: any = { category: 'BOOKING', bookingRef: '', subject: '', message: '' };
+  supportStatusFilter = 'ALL';
+  pendingCloseTicketId: number | null = null;
+  isCreatingTicket = false;
 
   // Destinations Catalog (Geographic Hub Exploration Guides)
   destinations: Destination[] = getDashboardFeaturedDestinations();
@@ -1708,6 +2498,8 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   displayBookings: any[] = [];
   displaySavedItems: any[] = [];
   guestPromptNotice: string | null = null;
+  dashboardNotice: { type: 'success' | 'info' | 'danger'; message: string } | null = null;
+  private dashboardNoticeTimer: any = null;
 
   constructor(
     private authService: AuthService,
@@ -1722,9 +2514,32 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
 
   ngOnInit() {
     this.currentUser = this.authService.currentUserValue;
+    if (this.currentUser) {
+      this.loadFavourites();
+    }
     this.notificationSubs.push(
       this.authService.currentUser$.subscribe(user => {
+        const prevUserId = this.currentUser?.id ?? null;
+        const nextUserId = user?.id ?? null;
         this.currentUser = user;
+        if (!user) {
+          this.favouritesLoaded = false;
+          this.favouritesList = [];
+          this.displaySavedItems = [];
+          this.reviewedBookingRefs = [];
+          this.profileData = null;
+          this.profileModel = {};
+          this.coTravellersList = [];
+          this.travellerService.clearSessionCache();
+          this.rebuildFavouriteLookups();
+        } else if (nextUserId !== prevUserId || !this.favouritesLoaded) {
+          this.loadFavourites();
+          if (user.role === 'ROLE_CUSTOMER') {
+            this.loadProfile();
+            this.loadPreferences();
+            this.loadCoTravellers();
+          }
+        }
       })
     );
 
@@ -1839,10 +2654,27 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    if (this.dashboardNoticeTimer) {
+      clearTimeout(this.dashboardNoticeTimer);
+      this.dashboardNoticeTimer = null;
+    }
     this.notificationSubs.forEach(s => s.unsubscribe());
     this.hotelBookingsEnrichmentSub?.unsubscribe();
     this.hotelModalEnrichmentSub?.unsubscribe();
     this.hotelCancellationRefreshSub?.unsubscribe();
+  }
+
+  showDashboardNotice(type: 'success' | 'info' | 'danger', message: string, durationMs: number = 5000) {
+    this.dashboardNotice = { type, message };
+    if (this.dashboardNoticeTimer) {
+      clearTimeout(this.dashboardNoticeTimer);
+    }
+    if (durationMs > 0) {
+      this.dashboardNoticeTimer = setTimeout(() => {
+        this.dashboardNotice = null;
+        this.dashboardNoticeTimer = null;
+      }, durationMs);
+    }
   }
 
   getFirstName(): string {
@@ -1864,7 +2696,12 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   // --- TAB NAVIGATION ---
+  toggleMobileSidebar() {
+    this.isMobileSidebarOpen = !this.isMobileSidebarOpen;
+  }
+
   switchTab(tab: string) {
+    this.isMobileSidebarOpen = false;
     this.activeTab = tab;
     if (tab === 'hotel') {
       this.hotelBookingStage = 'search';
@@ -1884,6 +2721,10 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   loadTabData(tab: string) {
+    if (this.currentUser && !this.favouritesLoaded && tab !== 'favourites' && tab !== 'dashboard') {
+      this.loadFavourites();
+    }
+
     if (tab === 'hotel' && !this.hotelsSearched && this.hotelCity) {
       this.executeHotelSearchIfChanged();
       return;
@@ -1903,10 +2744,15 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       this.loadFavourites();
     } else if (tab === 'profile') {
       this.loadProfile();
+      this.loadPreferences();
+      this.loadCoTravellers();
     } else if (tab === 'settings') {
       this.loadPreferences();
     } else if (tab === 'support') {
       this.loadSupportTickets();
+      if (this.myBookings.length === 0) {
+        this.loadMyBookings();
+      }
     }
   }
 
@@ -1977,8 +2823,9 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
 
   executeGlobalSearch() {
     this.showSearchSuggestions = false;
-    if (!this.searchQuery.trim()) return;
-    const q = this.searchQuery.trim().toLowerCase();
+    const raw = this.searchQuery.trim();
+    if (!raw) return;
+    const q = raw.toLowerCase();
 
     // Check if query matches a destination
     const match = this.allDestinations.find(d => d.name.toLowerCase() === q || d.id === q);
@@ -1987,9 +2834,17 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
-    // Default to searching buses with query
-    this.busDestination = this.searchQuery.trim();
-    this.hotelCity = this.searchQuery.trim();
+    // Respect current context: search hotels if user is on hotel tab or has no origin entered for buses
+    if (this.activeTab === 'hotel' || !(this.busOrigin || '').trim()) {
+      this.hotelCity = raw;
+      this.switchTab('hotel');
+      this.onSearchHotels();
+      return;
+    }
+
+    // Otherwise run Bus search with entered origin + query destination
+    this.busDestination = raw;
+    this.hotelCity = raw;
     this.switchTab('bus');
     this.onSearchBuses();
   }
@@ -2088,7 +2943,16 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   isDestinationFavourited(name: string): boolean {
-    return this.favouritesList.some(f => f.itemType === 'DESTINATION' && f.title === name);
+    const target = (name || '').trim().toLowerCase();
+    if (!target) return false;
+    return this.favouritesList.some(f => {
+      if ((f.itemType || '').toUpperCase() !== 'DESTINATION') return false;
+      const savedTitle = (f.title || '').trim().toLowerCase();
+      if (savedTitle === target) return true;
+      const meta = this.parseFavouriteMetadata(f);
+      const savedSlug = typeof meta['slug'] === 'string' ? meta['slug'].trim().toLowerCase() : '';
+      return savedSlug !== '' && savedSlug === target;
+    });
   }
 
   toggleDestinationFavourite(event: any, dest: Destination) {
@@ -2099,22 +2963,97 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       this.promptGuestSignIn(`Sign in to save ${dest.name} to your favourites.`);
       return;
     }
-    const existing = this.favouritesList.find(f => f.itemType === 'DESTINATION' && f.title === dest.name);
+    const targetName = dest.name.trim().toLowerCase();
+    const existing = this.favouritesList.find(f => {
+      if ((f.itemType || '').toUpperCase() !== 'DESTINATION') return false;
+      const savedTitle = (f.title || '').trim().toLowerCase();
+      const meta = this.parseFavouriteMetadata(f);
+      const savedSlug = typeof meta['slug'] === 'string' ? meta['slug'].trim().toLowerCase() : '';
+      return savedTitle === targetName || savedSlug === dest.id.toLowerCase();
+    });
     if (existing) {
-      this.removeFavourite(existing.id);
+      this.removeFavourite(existing.id, `Removed ${dest.name} from saved destinations.`);
     } else {
       this.travellerService.addFavourite({
         itemType: 'DESTINATION',
         itemId: 0,
         title: dest.name,
         subtitle: dest.tags,
-        metadataJson: JSON.stringify({ description: dest.description, image: dest.image })
+        metadataJson: JSON.stringify({ slug: dest.id, description: dest.description, image: dest.image })
       }).subscribe({
         next: () => {
+          this.showDashboardNotice('success', `${dest.name} added to Saved Trips.`);
           this.loadFavourites();
+          this.loadDashboardData();
+        },
+        error: () => {
+          this.showDashboardNotice('danger', `Could not save ${dest.name}. Please try again.`);
         }
       });
     }
+  }
+
+  private getTodayLocalIso(): string {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  private addDaysIso(baseIso: string, days: number): string {
+    const parts = baseIso.split('-').map(n => parseInt(n, 10));
+    const date = (parts.length === 3 && !parts.some(isNaN))
+      ? new Date(parts[0], parts[1] - 1, parts[2])
+      : new Date();
+    date.setDate(date.getDate() + days);
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  private getDefaultSavedHotelDates(): { checkIn: string; checkOut: string } {
+    const now = new Date();
+    const todayIso = this.getTodayLocalIso();
+    // Before 12:00 PM check-in defaults to today; from 12:00 PM onwards it defaults to tomorrow
+    const checkIn = now.getHours() < 12 ? todayIso : this.addDaysIso(todayIso, 1);
+    const checkOut = this.addDaysIso(checkIn, 1);
+    return { checkIn, checkOut };
+  }
+
+  private parseFavouriteMetadata(fav: any): Record<string, any> {
+    if (!fav?.metadataJson) return {};
+    try {
+      const parsed = JSON.parse(fav.metadataJson);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private extractBusRouteFromFavourite(fav: any, meta: Record<string, any>): { origin: string; destination: string } {
+    const metaOrigin = (meta['origin'] || '').trim();
+    const metaDest = (meta['destination'] || '').trim();
+    if (metaOrigin && metaDest) {
+      return { origin: metaOrigin, destination: metaDest };
+    }
+    const text = `${fav?.subtitle || ''} ${fav?.title || ''}`;
+    const match = text.match(/([A-Za-z0-9\s.-]+?)\s+(?:to|->|→)\s+([A-Za-z0-9\s.-]+?)(?:\s*\(|$)/i);
+    if (match) {
+      return { origin: match[1].trim(), destination: match[2].trim() };
+    }
+    return { origin: '', destination: '' };
+  }
+
+  private extractHotelCityFromFavourite(fav: any, meta: Record<string, any>): string {
+    if (typeof meta['city'] === 'string' && meta['city'].trim()) {
+      return meta['city'].trim();
+    }
+    const subtitle = (fav?.subtitle || '').trim();
+    if (!subtitle) return '';
+    const segments = subtitle.split(',').map((s: string) => s.trim()).filter(Boolean);
+    return segments.length > 0 ? segments[segments.length - 1] : '';
   }
 
   openSavedDestination(destName: string) {
@@ -2127,15 +3066,86 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   openSavedItem(item: any) {
-    if (item.itemType === 'HOTEL') {
-      this.hotelCity = item.subtitle || 'Hyderabad';
-      this.switchTab('hotel');
-      this.onSearchHotels();
-    } else if (item.itemType === 'BUS' || item.itemType === 'ROUTE') {
-      this.switchTab('bus');
-      this.onSearchBuses();
-    } else if (item.itemType === 'DESTINATION') {
-      this.openSavedDestination(item.title);
+    const fav = item?.raw || item;
+    if (!fav) return;
+    const itemType = (fav.itemType || '').toUpperCase();
+    const meta = this.parseFavouriteMetadata(fav);
+
+    if (itemType === 'DESTINATION') {
+      this.openSavedDestination(fav.title || '');
+      return;
+    }
+
+    if (itemType === 'BUS' || itemType === 'ROUTE') {
+      const route = this.extractBusRouteFromFavourite(fav, meta);
+      const todayIso = this.getTodayLocalIso();
+      const rawDate = typeof meta['travelDate'] === 'string' ? meta['travelDate'].trim().slice(0, 10) : '';
+      const validIsoPattern = /^\d{4}-\d{2}-\d{2}$/;
+      const targetDate = (validIsoPattern.test(rawDate) && rawDate >= todayIso) ? rawDate : todayIso;
+
+      if (route.origin && route.destination) {
+        this.busOrigin = route.origin;
+        this.busDestination = route.destination;
+        this.busDate = targetDate;
+        this.activeTab = 'bus';
+        this.busViewMode = 'results';
+        this.router.navigate(['/customer/buses'], {
+          queryParams: {
+            from: route.origin,
+            to: route.destination,
+            date: targetDate
+          }
+        });
+      } else {
+        this.busDate = targetDate;
+        this.switchTab('bus');
+      }
+      return;
+    }
+
+    if (itemType === 'HOTEL') {
+      const { checkIn, checkOut } = this.getDefaultSavedHotelDates();
+      const hotelId = Number(meta['hotelId'] ?? fav.itemId ?? 0);
+      const city = this.extractHotelCityFromFavourite(fav, meta);
+
+      this.checkInDate = checkIn;
+      this.checkOutDate = checkOut;
+      if (city) {
+        this.hotelCity = city;
+      }
+
+      const rooms = this.hotelRoomsCount >= 1 ? this.hotelRoomsCount : 1;
+      const adults = this.hotelAdultsCount >= 1 ? this.hotelAdultsCount : 2;
+      const children = this.hotelChildrenCount >= 0 ? this.hotelChildrenCount : 0;
+
+      if (hotelId > 0) {
+        this.activeTab = 'hotel';
+        this.hotelBookingStage = 'details';
+        this.selectedHotelId = hotelId;
+        this.router.navigate(['/customer/hotels', hotelId], {
+          queryParams: {
+            ...(city ? { city } : {}),
+            checkIn,
+            checkOut,
+            rooms,
+            adults,
+            children
+          }
+        });
+      } else {
+        this.activeTab = 'hotel';
+        this.hotelBookingStage = 'search';
+        this.router.navigate(['/customer/hotels'], {
+          queryParams: {
+            city: city || 'Hyderabad',
+            checkIn,
+            checkOut,
+            rooms,
+            adults,
+            children
+          }
+        });
+      }
     }
   }
 
@@ -2260,6 +3270,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         });
         this.busesSearched = true;
         this.isSearchingBuses = false;
+        this.rebuildFavouriteLookups();
         this.initPriceRange();
         this.busCurrentPage = 1;
       },
@@ -2509,18 +3520,93 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     };
   }
 
+  private findSavedHotelFavourite(hotelId: number): any {
+    const numericId = Number(hotelId);
+    if (!Number.isFinite(numericId) || numericId <= 0) return null;
+    return this.favouritesList.find(f => {
+      if ((f.itemType || '').toUpperCase() !== 'HOTEL') return false;
+      if (Number(f.itemId) === numericId) return true;
+      const meta = this.parseFavouriteMetadata(f);
+      return Number(meta['hotelId']) === numericId;
+    }) || null;
+  }
+
+  private findSavedBusFavourite(schedule: any): any {
+    if (!schedule) return null;
+    const schedId = Number(schedule.id);
+    const busId = Number(schedule.busId);
+    const schedOrigin = (schedule.origin || '').trim().toLowerCase();
+    const schedDest = (schedule.destination || '').trim().toLowerCase();
+    const schedOperator = (schedule.businessName || schedule.operatorName || '').trim().toLowerCase();
+
+    return this.favouritesList.find(f => {
+      const type = (f.itemType || '').toUpperCase();
+      if (type !== 'BUS' && type !== 'ROUTE') return false;
+
+      const meta = this.parseFavouriteMetadata(f);
+      const favSchedId = Number(f.itemId || meta['scheduleId']);
+      if (Number.isFinite(schedId) && schedId > 0 && favSchedId === schedId) {
+        return true;
+      }
+
+      const route = this.extractBusRouteFromFavourite(f, meta);
+      const favOrigin = route.origin.trim().toLowerCase();
+      const favDest = route.destination.trim().toLowerCase();
+      if (!schedOrigin || !schedDest || favOrigin !== schedOrigin || favDest !== schedDest) {
+        return false;
+      }
+
+      const favBusId = Number(meta['busId']);
+      if (Number.isFinite(busId) && busId > 0 && Number.isFinite(favBusId) && favBusId > 0) {
+        return favBusId === busId;
+      }
+
+      const favOperator = (meta['operatorName'] || f.title || '').trim().toLowerCase();
+      return !!schedOperator && favOperator === schedOperator;
+    }) || null;
+  }
+
+  private rebuildFavouriteLookups() {
+    const hotelSet = new Set<number>();
+    const busSet = new Set<number>();
+
+    for (const f of this.favouritesList || []) {
+      const type = (f?.itemType || '').toUpperCase();
+      const meta = this.parseFavouriteMetadata(f);
+      if (type === 'HOTEL') {
+        const id = Number(f.itemId || meta['hotelId']);
+        if (Number.isFinite(id) && id > 0) {
+          hotelSet.add(id);
+        }
+      } else if (type === 'BUS' || type === 'ROUTE') {
+        const id = Number(f.itemId || meta['scheduleId']);
+        if (Number.isFinite(id) && id > 0) {
+          busSet.add(id);
+        }
+      }
+    }
+
+    for (const b of this.busResults || []) {
+      const scheduleId = Number(b?.id);
+      if (Number.isFinite(scheduleId) && scheduleId > 0 && this.findSavedBusFavourite(b)) {
+        busSet.add(scheduleId);
+      }
+    }
+
+    this.cachedSavedHotelIds = Array.from(hotelSet);
+    this.cachedSavedBusIds = Array.from(busSet);
+  }
+
   isBusSaved(scheduleId: number): boolean {
-    return this.favouritesList.some(f => f.itemType === 'BUS' && f.itemId === scheduleId);
+    return this.cachedSavedBusIds.includes(Number(scheduleId));
   }
 
   isHotelSaved(id: number): boolean {
-    return this.favouritesList.some(f => f.itemType === 'HOTEL' && f.itemId === id);
+    return this.cachedSavedHotelIds.includes(Number(id));
   }
 
   get savedBusIds(): number[] {
-    return this.favouritesList
-      .filter(f => f.itemType === 'BUS' || f.itemType === 'ROUTE')
-      .map(f => f.itemId);
+    return this.cachedSavedBusIds;
   }
 
   onFilterStateChanged(state: any) {
@@ -3292,12 +4378,10 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   toggleHotelFavourite(hotel: HotelPublicDto) {
-    const isSaved = this.isHotelSaved(hotel.id);
-    if (isSaved) {
-      const fav = this.favouritesList.find(f => f.itemType === 'HOTEL' && f.itemId === hotel.id);
-      if (fav && fav.id) {
-        this.removeFavourite(fav.id);
-      }
+    if (!hotel) return;
+    const existing = this.findSavedHotelFavourite(hotel.id);
+    if (existing?.id) {
+      this.removeFavourite(existing.id, `Removed ${hotel.name || 'hotel'} from saved items.`);
     } else {
       this.saveHotelToFavourites(hotel);
     }
@@ -3741,7 +4825,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         },
         error: (err) => {
           this.isProcessingCheckout = false;
-          alert('Selected seat(s) could not be reserved or are no longer available. Please select another seat.');
+          this.showDashboardNotice('danger', err?.error?.message || 'Selected seat(s) could not be reserved or are no longer available. Please select another seat.', 10000);
           this.openBusSeatMap(this.selectedSchedule);
           this.showCheckoutModal = false;
         }
@@ -3754,7 +4838,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         },
         error: (err) => {
           this.isProcessingCheckout = false;
-          alert('Selected room type could not be reserved or is no longer available. Please select another room.');
+          this.showDashboardNotice('danger', err?.error?.message || 'Selected room type could not be reserved or is no longer available. Please select another room.', 10000);
           this.showCheckoutModal = false;
         }
       });
@@ -3791,8 +4875,9 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
             this.bookingService.confirmBooking(booking.id).subscribe({
               next: () => {
                 this.isProcessingCheckout = false;
-                alert(`Booking Confirmed Successfully! Reference: ${booking.bookingRef}`);
+                this.showDashboardNotice('success', `Booking confirmed! Reference: ${booking.bookingRef}`, 10000);
                 this.showCheckoutModal = false;
+                this.loadDashboardData();
                 this.switchTab('my-bookings');
               },
               error: () => {
@@ -3819,7 +4904,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       this.hotelService.releaseRooms(this.checkoutRoomId, 1).subscribe();
     }
     this.bookingService.cancelBooking(bookingId).subscribe();
-    alert('Payment processing failed. Your reserved seats/rooms have been released.');
+    this.showDashboardNotice('danger', 'Payment processing failed. Your reserved seats/rooms have been released.', 10000);
     this.showCheckoutModal = false;
   }
 
@@ -3830,7 +4915,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     } else if (this.checkoutServiceType === 'HOTEL') {
       this.hotelService.releaseRooms(this.checkoutRoomId, 1).subscribe();
     }
-    alert('Failed to initiate booking reservation. Inventory hold was released.');
+    this.showDashboardNotice('danger', 'Failed to initiate booking reservation. Inventory hold was released.', 10000);
     this.showCheckoutModal = false;
   }
 
@@ -3850,10 +4935,119 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     return b.status === 'CONFIRMED' || b.status === 'CANCELLED' || b.status === 'COMPLETED';
   }
 
+  private parseLocalIsoDateParts(iso?: string | null): [number, number, number] | null {
+    if (!iso) return null;
+    const match = String(iso).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!match) return null;
+    return [parseInt(match[1], 10), parseInt(match[2], 10), parseInt(match[3], 10)];
+  }
+
+  private extractBusTravelDateIso(b: any): string | null {
+    const directCandidates = [b?.travelDate, b?.departureDate, b?.journeyDate, b?.schedule?.travelDate];
+    for (const candidate of directCandidates) {
+      const parts = this.parseLocalIsoDateParts(candidate);
+      if (parts) {
+        return `${parts[0]}-${String(parts[1]).padStart(2, '0')}-${String(parts[2]).padStart(2, '0')}`;
+      }
+    }
+    const details = typeof b?.detailsJson === 'string' ? b.detailsJson : '';
+    if (details) {
+      const match = details.match(/(?:Journey\s+Date|Travel\s+Date|(?:^|\|)\s*Date)\s*:\s*([0-9]{4}-[0-9]{2}-[0-9]{2})/i);
+      if (match) {
+        return match[1];
+      }
+      try {
+        const parsedJson = JSON.parse(details);
+        const jsonDate = parsedJson?.travelDate || parsedJson?.journeyDate || parsedJson?.date;
+        const parts = this.parseLocalIsoDateParts(jsonDate);
+        if (parts) {
+          return `${parts[0]}-${String(parts[1]).padStart(2, '0')}-${String(parts[2]).padStart(2, '0')}`;
+        }
+      } catch {
+        // Ignore non-JSON details string
+      }
+    }
+    return null;
+  }
+
+  private extractHotelCheckInDateTime(b: any): Date | null {
+    const cachedCheckIn = b?.bookingRef ? this.hotelReservationCache[b.bookingRef]?.checkInDate : null;
+    const details = typeof b?.detailsJson === 'string' ? b.detailsJson : '';
+    let checkInIso: string | null = null;
+
+    for (const candidate of [cachedCheckIn, b?.checkInDate]) {
+      const parts = this.parseLocalIsoDateParts(candidate);
+      if (parts) {
+        checkInIso = `${parts[0]}-${String(parts[1]).padStart(2, '0')}-${String(parts[2]).padStart(2, '0')}`;
+        break;
+      }
+    }
+
+    if (!checkInIso && details) {
+      const detailMatch = details.match(/Check-?in:\s*([0-9]{4}-[0-9]{2}-[0-9]{2})/i);
+      if (detailMatch) {
+        checkInIso = detailMatch[1];
+      }
+    }
+
+    const dateParts = this.parseLocalIsoDateParts(checkInIso);
+    if (!dateParts) return null;
+
+    // Default standard hotel check-in time is 14:00 (2:00 PM) unless explicit check-in time is present
+    let hour = 14;
+    let minute = 0;
+    const explicitTime = b?.checkInTime || (b?.bookingRef ? (this.hotelReservationCache[b.bookingRef] as any)?.checkInTime : null);
+    if (typeof explicitTime === 'string') {
+      const tMatch = explicitTime.trim().match(/^(\d{1,2}):(\d{2})/);
+      if (tMatch) {
+        hour = parseInt(tMatch[1], 10);
+        minute = parseInt(tMatch[2], 10);
+      }
+    }
+
+    return new Date(dateParts[0], dateParts[1] - 1, dateParts[2], hour, minute, 0, 0);
+  }
+
+  private isUpcomingConfirmedBooking(b: any, now: Date, todayIso: string): boolean {
+    if (!b || (b.status || '').toUpperCase() !== 'CONFIRMED') {
+      return false;
+    }
+
+    const type = (b.serviceType || '').toUpperCase();
+    if (type === 'BUS') {
+      const travelIso = this.extractBusTravelDateIso(b);
+      return travelIso !== null && travelIso >= todayIso;
+    }
+
+    if (type === 'HOTEL') {
+      const checkInDateTime = this.extractHotelCheckInDateTime(b);
+      return checkInDateTime !== null && checkInDateTime.getTime() >= now.getTime();
+    }
+
+    return false;
+  }
+
+  private getUpcomingBookingSortMs(b: any): number {
+    const type = (b?.serviceType || '').toUpperCase();
+    if (type === 'BUS') {
+      const travelIso = this.extractBusTravelDateIso(b);
+      const parts = this.parseLocalIsoDateParts(travelIso);
+      return parts ? new Date(parts[0], parts[1] - 1, parts[2], 0, 0, 0, 0).getTime() : Number.MAX_SAFE_INTEGER;
+    }
+    if (type === 'HOTEL') {
+      const checkIn = this.extractHotelCheckInDateTime(b);
+      return checkIn ? checkIn.getTime() : Number.MAX_SAFE_INTEGER;
+    }
+    return Number.MAX_SAFE_INTEGER;
+  }
+
   private rebuildOverviewDisplayBookings() {
-    const activeUpcoming = this.myBookings.filter((b: any) =>
-      b.status === 'CONFIRMED' || b.status === 'CHECKED_IN'
-    );
+    const now = new Date();
+    const todayIso = this.getTodayLocalIso();
+    const activeUpcoming = this.myBookings
+      .filter((b: any) => this.isUpcomingConfirmedBooking(b, now, todayIso))
+      .sort((a: any, b: any) => this.getUpcomingBookingSortMs(a) - this.getUpcomingBookingSortMs(b));
+
     if (activeUpcoming.length > 0) {
       this.displayBookings = activeUpcoming.slice(0, 3).map((b: any) => {
         const parsed = this.parseBooking(b);
@@ -3977,6 +5171,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         this.myBookings = (res || []).filter((b: any) => this.isVisibleBookingRecord(b));
         this.rebuildOverviewDisplayBookings();
         this.enrichHotelBookings(this.myBookings);
+        this.loadReviewedBookingRefs();
       },
       error: () => {
         this.isLoadingBookings = false;
@@ -4135,7 +5330,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
           const seats = seatMatch[1].trim().split(',').map((s: string) => s.trim()).filter((s: string) => s.length > 0);
           parsedSeatsOrGuests = seats.length > 1 ? `${seats.length} Seats` : `${seats.length || 1} Seat`;
         }
-        const dateMatch = b.detailsJson.match(/Journey Date:\s*([^|]+)/i);
+        const dateMatch = b.detailsJson.match(/(?:Journey\s+Date|Travel\s+Date|(?:^|\|)\s*Date)\s*:\s*([^|]+)/i);
         if (dateMatch) {
           try {
             const d = new Date(dateMatch[1].trim());
@@ -4229,8 +5424,12 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       if (cachedCheckIn) return cachedCheckIn.split('T')[0];
       if (b.checkInDate) return String(b.checkInDate).split('T')[0];
     }
+    if (b?.serviceType === 'BUS') {
+      const busTravelIso = this.extractBusTravelDateIso(b);
+      if (busTravelIso) return busTravelIso;
+    }
     if (b.detailsJson) {
-      const jMatch = b.detailsJson.match(/Journey Date:\s*([0-9]{4}-[0-9]{2}-[0-9]{2})/i);
+      const jMatch = b.detailsJson.match(/(?:Journey\s+Date|Travel\s+Date|(?:^|\|)\s*Date)\s*:\s*([0-9]{4}-[0-9]{2}-[0-9]{2})/i);
       if (jMatch) return jMatch[1];
       const cMatch = b.detailsJson.match(/Check-in:\s*([0-9]{4}-[0-9]{2}-[0-9]{2})/i);
       if (cMatch) return cMatch[1];
@@ -4571,17 +5770,18 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         if (refundInfo && (refundInfo.refundId || refundInfo.id)) {
           const rfdId = refundInfo.refundId || refundInfo.id;
           const amt = refundInfo.refundAmount || res?.booking?.totalAmount;
-          msg += `\nRefund of ₹${amt} processed via Razorpay (Refund ID: ${rfdId}).`;
+          msg += ` Refund of ₹${amt} processed via Razorpay (Refund ID: ${rfdId}).`;
         } else if (res?.booking?.refundStatus === 'FAILED_RETRYABLE') {
-          msg += `\nNote: Payment was verified, but gateway refund is temporarily queued. It will be retried automatically.`;
+          msg += ' Note: Payment was verified, but gateway refund is temporarily queued and will retry automatically.';
         }
-        alert(msg);
+        this.showDashboardNotice('success', msg, 10000);
         this.loadMyBookings();
+        this.loadDashboardData();
       },
       error: (err: any) => {
         this.isCancellingBooking = false;
         const errMsg = err?.error?.message || 'Failed to cancel booking. Please try again or contact support.';
-        alert(errMsg);
+        this.showDashboardNotice('danger', errMsg, 10000);
       }
     });
   }
@@ -4594,32 +5794,90 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       this.bookingService.cancelBooking(bookingId).subscribe({
         next: (res: any) => {
           const refundInfo = res?.refund;
-          let msg = 'Booking Cancelled Successfully! Reserved seats have been released.';
+          let msg = 'Booking cancelled successfully! Reserved seats have been released.';
           if (refundInfo && (refundInfo.refundId || refundInfo.id)) {
             const rfdId = refundInfo.refundId || refundInfo.id;
             const amt = refundInfo.refundAmount || res?.booking?.totalAmount;
-            msg += `\nRefund of ₹${amt} processed via Razorpay (Refund ID: ${rfdId}).`;
+            msg += ` Refund of ₹${amt} processed via Razorpay (Refund ID: ${rfdId}).`;
           }
-          alert(msg);
+          this.showDashboardNotice('success', msg, 10000);
           this.loadMyBookings();
+          this.loadDashboardData();
         },
         error: (err: any) => {
           const errMsg = err?.error?.message || 'Failed to cancel booking.';
-          alert(errMsg);
+          this.showDashboardNotice('danger', errMsg, 10000);
         }
       });
     }
   }
 
+  getReviewRatingLabel(rating: number): string {
+    switch (Number(rating)) {
+      case 5: return 'Excellent (5/5)';
+      case 4: return 'Very Good (4/5)';
+      case 3: return 'Good (3/5)';
+      case 2: return 'Fair (2/5)';
+      case 1: return 'Poor (1/5)';
+      default: return '';
+    }
+  }
+
+  private loadReviewedBookingRefs() {
+    if (!this.currentUser?.id) {
+      this.reviewedBookingRefs = [];
+      return;
+    }
+    this.bookingService.getCustomerReviews(this.currentUser.id).pipe(
+      catchError(() => of([]))
+    ).subscribe((reviews) => {
+      const refs = new Set<string>();
+      for (const r of reviews || []) {
+        const ref = (r?.bookingRef || '').trim().toUpperCase();
+        if (ref) refs.add(ref);
+      }
+      this.reviewedBookingRefs = Array.from(refs);
+    });
+  }
+
   openReviewModal(booking: any) {
+    const normalizedRef = (booking?.bookingRef || '').trim().toUpperCase();
+    if (normalizedRef && this.reviewedBookingRefs.includes(normalizedRef)) {
+      this.showDashboardNotice('info', `You have already submitted a review for booking ${booking.bookingRef}.`, 5000);
+      return;
+    }
     this.reviewBooking = booking;
     this.reviewRating = 5;
+    this.hoverReviewRating = 0;
     this.reviewComment = '';
+    this.reviewError = '';
+    this.isSubmittingReview = false;
     this.showReviewModal = true;
   }
 
+  closeReviewModal() {
+    if (this.isSubmittingReview) return;
+    this.showReviewModal = false;
+    this.reviewBooking = null;
+    this.reviewError = '';
+  }
+
   submitReview() {
-    if (!this.currentUser || !this.reviewBooking) return;
+    if (!this.currentUser || !this.reviewBooking || this.isSubmittingReview) return;
+
+    const trimmedComment = (this.reviewComment || '').trim();
+    if (this.reviewRating < 1 || this.reviewRating > 5) {
+      this.reviewError = 'Please select a star rating between 1 and 5.';
+      return;
+    }
+    if (!trimmedComment) {
+      this.reviewError = 'Please share a brief comment about your journey or stay before submitting.';
+      return;
+    }
+    if (trimmedComment.length > 1000) {
+      this.reviewError = 'Review feedback must be 1,000 characters or fewer.';
+      return;
+    }
 
     const reviewPayload = {
       bookingRef: this.reviewBooking.bookingRef,
@@ -4628,13 +5886,32 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       serviceType: this.reviewBooking.serviceType,
       serviceId: this.reviewBooking.serviceId,
       rating: this.reviewRating,
-      comment: this.reviewComment
+      comment: trimmedComment
     };
+
+    this.isSubmittingReview = true;
+    this.reviewError = '';
 
     this.bookingService.submitReview(reviewPayload).subscribe({
       next: () => {
-        alert('Thank you! Your review has been submitted.');
+        this.isSubmittingReview = false;
+        const normalizedRef = (this.reviewBooking?.bookingRef || '').trim().toUpperCase();
+        if (normalizedRef && !this.reviewedBookingRefs.includes(normalizedRef)) {
+          this.reviewedBookingRefs = [...this.reviewedBookingRefs, normalizedRef];
+        }
         this.showReviewModal = false;
+        this.reviewBooking = null;
+        this.showDashboardNotice('success', 'Thank you! Your review has been published.', 5000);
+      },
+      error: (err) => {
+        this.isSubmittingReview = false;
+        this.reviewError = err?.error?.message || 'Unable to submit your review right now. Please try again.';
+        if (err?.status === 409 && this.reviewBooking?.bookingRef) {
+          const normalizedRef = String(this.reviewBooking.bookingRef).trim().toUpperCase();
+          if (normalizedRef && !this.reviewedBookingRefs.includes(normalizedRef)) {
+            this.reviewedBookingRefs = [...this.reviewedBookingRefs, normalizedRef];
+          }
+        }
       }
     });
   }
@@ -4655,24 +5932,371 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     });
   }
 
+  get resolvedProfileAvatarUrl(): string {
+    return this.travellerService.resolveAvatarUrl(
+      this.profileData?.profilePictureUrl || this.dashboardData?.profilePictureUrl
+    );
+  }
+
+  get profileCompletionScore(): number {
+    const p = this.profileData;
+    if (p && typeof p.profileCompletionPercentage === 'number') {
+      return p.profileCompletionPercentage;
+    }
+    if (p) {
+      let score = 20;
+      if (p.dateOfBirth) score += 15;
+      if ((p.gender || '').trim()) score += 10;
+      if ((p.locality || '').trim() || (p.address || '').trim()) score += 10;
+      if ((p.city || '').trim()) score += 10;
+      if ((p.emergencyContactName || '').trim()) score += 10;
+      if ((p.emergencyContactPhone || '').trim()) score += 5;
+      if ((p.nationality || '').trim()) score += 5;
+      if ((p.mobileNumber || '').trim()) score += 5;
+      if ((p.idProofNumber || '').trim()) score += 5;
+      if ((p.profilePictureUrl || '').trim()) score += 5;
+      return Math.min(100, score);
+    }
+    return this.dashboardData?.profileCompletionPercentage ?? 20;
+  }
+
+  get missingProfileHints(): string[] {
+    const hints: string[] = [];
+    const p = this.profileData;
+    if (!p?.profilePictureUrl) hints.push('Profile Photo');
+    if (!p?.dateOfBirth) hints.push('Date of Birth');
+    if (!p?.gender) hints.push('Gender');
+    if (!p?.nationality) hints.push('Nationality');
+    if (!p?.mobileNumber) hints.push('Mobile No');
+    if (!p?.locality && !p?.address) hints.push('Locality');
+    if (!p?.city) hints.push('City');
+    if (!p?.idProofNumber) hints.push('ID Proof');
+    if (!p?.emergencyContactName || !p?.emergencyContactPhone) hints.push('Emergency Contact');
+    return hints;
+  }
+
   loadProfile() {
     if (!this.currentUser) return;
     this.travellerService.getProfile().subscribe({
       next: (data) => {
+        this.profileAvatarFailed = false;
+        this.overviewAvatarFailed = false;
         this.profileData = data;
-        this.profileModel = { ...data };
+        this.profileModel = {
+          ...data,
+          locality: data?.locality || data?.address || '',
+          nationality: data?.nationality || '',
+          gender: data?.gender || '',
+          idProofType: data?.idProofType || '',
+          idProofNumber: data?.idProofNumber || ''
+        };
+        this.profileMobileDigits = extractIndian10Digits(data?.mobileNumber || this.currentUser?.phone);
+        this.emergencyMobileDigits = extractIndian10Digits(data?.emergencyContactPhone);
+        this.isEditingIdProof = !data?.idProofNumber;
+        this.showProfileIdProofPlain = false;
+      }
+    });
+  }
+
+  onProfileIdProofTypeChange() {
+    if (!this.profileModel.idProofType) {
+      this.profileModel.idProofNumber = '';
+      this.isEditingIdProof = false;
+      this.showProfileIdProofPlain = false;
+    } else {
+      this.isEditingIdProof = true;
+      this.showProfileIdProofPlain = true;
+    }
+  }
+
+  getIdProofPlaceholder(type?: string | null): string {
+    return getIdProofRule(type)?.placeholder || 'Select ID Proof type first';
+  }
+
+  getIdProofHelper(type?: string | null): string {
+    return getIdProofRule(type)?.helperText || 'Supported: Aadhaar, PAN, Passport, Driving Licence, Voter ID.';
+  }
+
+  getMaskedProfileIdProof(): string {
+    return maskIdProofNumber(this.profileData?.idProofType, this.profileData?.idProofNumber);
+  }
+
+  maskIdValue(type?: string | null, value?: string | null): string {
+    return maskIdProofNumber(type, value);
+  }
+
+  formatIdProofTypeLabel(type?: string | null): string {
+    return formatIdProofLabel(type);
+  }
+
+  onProfilePhotoSelected(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input?.files?.[0];
+    if (input) input.value = '';
+    if (!file || !this.currentUser) return;
+
+    this.photoUploadError = '';
+    const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes((file.type || '').toLowerCase())) {
+      this.photoUploadError = 'Only JPG, PNG, or WEBP images are allowed.';
+      return;
+    }
+    if (file.size > 1_048_576) {
+      this.photoUploadError = 'Profile picture must not exceed 1 MB.';
+      return;
+    }
+
+    this.isUploadingPhoto = true;
+    this.travellerService.uploadProfilePicture(file).pipe(
+      finalize(() => { this.isUploadingPhoto = false; })
+    ).subscribe({
+      next: (saved) => {
+        this.profileAvatarFailed = false;
+        this.overviewAvatarFailed = false;
+        this.profileData = saved;
+        this.showDashboardNotice('success', 'Profile picture updated!', 5000);
+        this.loadDashboardData();
+      },
+      error: (err) => {
+        this.photoUploadError = err?.error?.message || 'Unable to upload profile picture.';
+      }
+    });
+  }
+
+  removeProfilePhoto() {
+    if (!this.currentUser) return;
+    this.photoUploadError = '';
+    this.isUploadingPhoto = true;
+    this.travellerService.deleteProfilePicture().pipe(
+      finalize(() => { this.isUploadingPhoto = false; })
+    ).subscribe({
+      next: (saved) => {
+        this.profileData = saved;
+        this.showDashboardNotice('info', 'Profile picture removed.', 5000);
+        this.loadDashboardData();
+      },
+      error: (err) => {
+        this.photoUploadError = err?.error?.message || 'Unable to remove profile picture.';
       }
     });
   }
 
   saveProfile() {
     if (!this.currentUser) return;
-    this.travellerService.updateProfile(this.profileModel).subscribe({
+    this.profileValidationError = '';
+
+    if (this.profileModel.dateOfBirth && this.profileModel.dateOfBirth > this.todayIsoDate) {
+      this.profileValidationError = 'Date of birth cannot be in the future.';
+      return;
+    }
+
+    const mobileCheck = validateIndianMobile(this.profileMobileDigits);
+    if (!mobileCheck.valid) {
+      this.profileValidationError = 'Mobile Number: ' + mobileCheck.message;
+      return;
+    }
+
+    const emergencyCheck = validateIndianMobile(this.emergencyMobileDigits);
+    if (!emergencyCheck.valid) {
+      this.profileValidationError = 'Emergency Contact Number: ' + emergencyCheck.message;
+      return;
+    }
+
+    const pincodeErr = validatePincode(this.profileModel.pincode);
+    if (pincodeErr) {
+      this.profileValidationError = pincodeErr;
+      return;
+    }
+
+    const idCheck = validateIdProofByType(this.profileModel.idProofType, this.profileModel.idProofNumber);
+    if (!idCheck.valid) {
+      this.profileValidationError = idCheck.message || 'Invalid ID proof details.';
+      return;
+    }
+
+    const localityVal = (this.profileModel.locality || '').trim();
+    const payload: Partial<TravellerProfile> = {
+      dateOfBirth: this.profileModel.dateOfBirth || null,
+      gender: this.profileModel.gender || '',
+      nationality: (this.profileModel.nationality || '').trim(),
+      locality: localityVal,
+      address: localityVal || (this.profileModel.address || '').trim(),
+      city: (this.profileModel.city || '').trim(),
+      state: (this.profileModel.state || '').trim(),
+      pincode: (this.profileModel.pincode || '').trim(),
+      mobileNumber: mobileCheck.normalized || '',
+      emergencyContactName: (this.profileModel.emergencyContactName || '').trim(),
+      emergencyContactPhone: emergencyCheck.normalized || '',
+      idProofType: (this.profileModel.idProofType || '').trim(),
+      idProofNumber: idCheck.normalized || ''
+    };
+
+    this.isSavingProfile = true;
+    this.travellerService.updateProfile(payload).pipe(
+      finalize(() => { this.isSavingProfile = false; })
+    ).subscribe({
       next: (saved) => {
         this.profileData = saved;
-        alert('Traveller profile updated successfully!');
+        this.profileModel = {
+          ...saved,
+          locality: saved?.locality || saved?.address || '',
+          nationality: saved?.nationality || '',
+          gender: saved?.gender || '',
+          idProofType: saved?.idProofType || '',
+          idProofNumber: saved?.idProofNumber || ''
+        };
+        this.profileMobileDigits = extractIndian10Digits(saved?.mobileNumber);
+        this.emergencyMobileDigits = extractIndian10Digits(saved?.emergencyContactPhone);
+        this.isEditingIdProof = false;
+        this.showProfileIdProofPlain = false;
+        this.showDashboardNotice('success', 'Traveller profile updated successfully!', 5000);
+        this.loadDashboardData();
+      },
+      error: (err) => {
+        this.profileValidationError = err?.error?.message || 'Unable to save profile changes right now.';
       }
     });
+  }
+
+  loadCoTravellers() {
+    if (!this.currentUser) {
+      this.coTravellersList = [];
+      return;
+    }
+    this.travellerService.getCoTravellers().subscribe({
+      next: (list) => {
+        this.coTravellersList = list || [];
+      },
+      error: () => {
+        this.coTravellersList = [];
+      }
+    });
+  }
+
+  openCoTravellerForm(existing?: CoTraveller) {
+    this.coTravellerError = '';
+    this.pendingDeleteCoTravellerId = null;
+    if (existing) {
+      this.editingCoTravellerId = existing.id ?? null;
+      this.coTravellerForm = {
+        fullName: existing.fullName,
+        dateOfBirth: existing.dateOfBirth || null,
+        age: existing.age,
+        gender: existing.gender || 'MALE',
+        relationship: existing.relationship || '',
+        idProofType: existing.idProofType || '',
+        idProofNumber: existing.idProofNumber || ''
+      };
+    } else {
+      this.editingCoTravellerId = null;
+      this.coTravellerForm = {
+        fullName: '',
+        dateOfBirth: null,
+        age: 25,
+        gender: 'MALE',
+        relationship: '',
+        idProofType: '',
+        idProofNumber: ''
+      };
+    }
+    this.showCoTravellerForm = true;
+  }
+
+  cancelCoTravellerForm() {
+    this.showCoTravellerForm = false;
+    this.editingCoTravellerId = null;
+    this.coTravellerError = '';
+  }
+
+  onCoTravellerDobChange(dobStr: string | null) {
+    const computed = computeAgeFromDob(dobStr);
+    if (computed !== null) {
+      this.coTravellerForm.age = computed;
+    }
+  }
+
+  saveCoTraveller() {
+    if (!this.currentUser) return;
+    this.coTravellerError = '';
+
+    const fullName = (this.coTravellerForm.fullName || '').trim();
+    if (!fullName) {
+      this.coTravellerError = 'Co-traveller full name is required.';
+      return;
+    }
+
+    if (this.coTravellerForm.dateOfBirth) {
+      if (this.coTravellerForm.dateOfBirth > this.todayIsoDate) {
+        this.coTravellerError = 'Date of birth cannot be in the future.';
+        return;
+      }
+      const computedAge = computeAgeFromDob(this.coTravellerForm.dateOfBirth);
+      if (computedAge !== null) {
+        this.coTravellerForm.age = computedAge;
+      }
+    } else {
+      this.coTravellerError = 'Date of birth is required so age stays accurate.';
+      return;
+    }
+
+    const idCheck = validateIdProofByType(this.coTravellerForm.idProofType, this.coTravellerForm.idProofNumber);
+    if (!idCheck.valid) {
+      this.coTravellerError = idCheck.message || 'Invalid ID proof number.';
+      return;
+    }
+
+    const payload: CoTraveller = {
+      fullName,
+      dateOfBirth: this.coTravellerForm.dateOfBirth,
+      age: Number(this.coTravellerForm.age) || 0,
+      gender: this.coTravellerForm.gender || 'MALE',
+      relationship: (this.coTravellerForm.relationship || '').trim() || null,
+      idProofType: (this.coTravellerForm.idProofType || '').trim() || null,
+      idProofNumber: idCheck.normalized || null
+    };
+
+    this.isSavingCoTraveller = true;
+    const obs$ = this.editingCoTravellerId
+      ? this.travellerService.updateCoTraveller(this.editingCoTravellerId, payload)
+      : this.travellerService.createCoTraveller(payload);
+
+    obs$.pipe(finalize(() => { this.isSavingCoTraveller = false; })).subscribe({
+      next: () => {
+        this.showCoTravellerForm = false;
+        this.editingCoTravellerId = null;
+        this.loadCoTravellers();
+        this.showDashboardNotice('success', 'Co-traveller saved to your master list!', 5000);
+      },
+      error: (err) => {
+        this.coTravellerError = err?.error?.message || 'Unable to save co-traveller right now.';
+      }
+    });
+  }
+
+  confirmDeleteCoTraveller(id: number) {
+    this.travellerService.deleteCoTraveller(id).subscribe({
+      next: () => {
+        this.pendingDeleteCoTravellerId = null;
+        this.loadCoTravellers();
+        this.showDashboardNotice('info', 'Co-traveller removed from your list.', 5000);
+      },
+      error: (err) => {
+        this.showDashboardNotice('danger', err?.error?.message || 'Unable to remove co-traveller.', 5000);
+      }
+    });
+  }
+
+  toggleCoTravellerIdReveal(id?: number) {
+    if (!id) return;
+    this.revealedCoTravellerIds[id] = !this.revealedCoTravellerIds[id];
+  }
+
+  getInitialsForName(name?: string | null): string {
+    const clean = (name || '').trim();
+    if (!clean) return 'CT';
+    const parts = clean.split(/\s+/);
+    if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   }
 
   loadPreferences() {
@@ -4689,32 +6313,43 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     this.travellerService.updatePreferences(this.preferencesModel).subscribe({
       next: (saved) => {
         this.preferencesModel = { ...saved };
-        alert('Preferences updated successfully!');
+        this.showDashboardNotice('success', 'Preferences updated successfully!', 5000);
+      },
+      error: (err) => {
+        this.showDashboardNotice('danger', err?.error?.message || 'Unable to save preferences right now.', 5000);
       }
     });
   }
 
   loadFavourites() {
     if (!this.currentUser) {
+      this.favouritesLoaded = false;
       this.favouritesList = [];
       this.displaySavedItems = [];
+      this.rebuildFavouriteLookups();
       return;
     }
-    this.travellerService.getFavourites(this.favouriteFilter).subscribe({
+    this.travellerService.getFavourites('').subscribe({
       next: (data) => {
+        this.favouritesLoaded = true;
         this.favouritesList = data || [];
+        this.rebuildFavouriteLookups();
         if (this.favouritesList.length > 0) {
           this.displaySavedItems = this.favouritesList.slice(0, 2).map((f: any) => {
             const matchedDest = f.itemType === 'DESTINATION'
               ? this.allDestinations.find(d => d.name.toLowerCase() === (f.title || '').toLowerCase())
               : null;
+            const meta = this.parseFavouriteMetadata(f);
+            const resolvedHotelThumb = typeof meta['imageUrl'] === 'string' && meta['imageUrl'].trim()
+              ? resolveImageUrl(meta['imageUrl'], DEFAULT_HOTEL_PLACEHOLDER)
+              : 'assets/images/5-starHotel.jpg';
             return {
               itemType: f.itemType,
               title: f.title,
               subtitle: f.subtitle,
-              thumbnail: f.itemType === 'BUS'
+              thumbnail: f.itemType === 'BUS' || f.itemType === 'ROUTE'
                 ? 'assets/images/bus-operator-card.png'
-                : (matchedDest?.image || 'assets/images/5-starHotel.jpg'),
+                : (matchedDest?.image || resolvedHotelThumb),
               raw: f
             };
           });
@@ -4725,13 +6360,13 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       error: () => {
         this.favouritesList = [];
         this.displaySavedItems = [];
+        this.rebuildFavouriteLookups();
       }
     });
   }
 
   filterFavourites(type: string) {
     this.favouriteFilter = type;
-    this.loadFavourites();
   }
 
   saveBusToFavourites(schedule: any) {
@@ -4739,16 +6374,37 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       this.promptGuestSignIn('Sign in to save bus routes to your favourites.');
       return;
     }
+    const existing = this.findSavedBusFavourite(schedule);
+    if (existing?.id) {
+      this.removeFavourite(existing.id, 'Removed bus route from saved items.');
+      return;
+    }
+    const operatorName = schedule.businessName || schedule.operatorName || `${schedule.origin} to ${schedule.destination}`;
     this.travellerService.addFavourite({
       itemType: 'BUS',
       itemId: schedule.id,
-      title: schedule.businessName || schedule.operatorName,
+      title: operatorName,
       subtitle: `${schedule.origin} to ${schedule.destination} (${schedule.busType})`,
-      metadataJson: JSON.stringify({ fare: schedule.fare, travelDate: schedule.travelDate })
+      metadataJson: JSON.stringify({
+        scheduleId: schedule.id,
+        busId: schedule.busId ?? null,
+        routeId: schedule.routeId ?? null,
+        busNumber: schedule.busNumber || '',
+        operatorName,
+        origin: schedule.origin,
+        destination: schedule.destination,
+        busType: schedule.busType,
+        fare: schedule.fare,
+        travelDate: schedule.travelDate
+      })
     }).subscribe({
       next: () => {
-        alert('Bus operator saved to favourites!');
+        this.showDashboardNotice('success', 'Bus route saved to your favourites!');
         this.loadFavourites();
+        this.loadDashboardData();
+      },
+      error: () => {
+        this.showDashboardNotice('danger', 'Unable to save bus route right now. Please try again.');
       }
     });
   }
@@ -4758,27 +6414,65 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       this.promptGuestSignIn(`Sign in to save ${hotel.name || 'this hotel'} to your favourites.`);
       return;
     }
+    const existing = this.findSavedHotelFavourite(hotel.id);
+    if (existing?.id) {
+      this.removeFavourite(existing.id, `Removed ${hotel.name || 'hotel'} from saved items.`);
+      return;
+    }
     this.travellerService.addFavourite({
       itemType: 'HOTEL',
       itemId: hotel.id,
       title: hotel.name,
-      subtitle: `${hotel.address}, ${hotel.city}`,
-      metadataJson: JSON.stringify({ starRating: hotel.starRating, amenities: hotel.amenities })
+      subtitle: hotel.address && hotel.city ? `${hotel.address}, ${hotel.city}` : (hotel.city || hotel.address || ''),
+      metadataJson: JSON.stringify({
+        hotelId: hotel.id,
+        city: hotel.city || '',
+        address: hotel.address || '',
+        starRating: hotel.starRating,
+        amenities: hotel.amenities,
+        imageUrl: hotel.imageUrl || '',
+        minPrice: hotel.minPrice ?? null
+      })
     }).subscribe({
       next: () => {
-        alert('Hotel saved to favourites!');
+        this.showDashboardNotice('success', `${hotel.name || 'Hotel'} saved to your favourites!`);
         this.loadFavourites();
+        this.loadDashboardData();
+      },
+      error: () => {
+        this.showDashboardNotice('danger', 'Unable to save hotel right now. Please try again.');
       }
     });
   }
 
-  removeFavourite(id: number) {
+  removeFavourite(id: number, noticeMessage: string = 'Removed item from Saved Trips.') {
     if (!this.currentUser) return;
     this.travellerService.deleteFavourite(id).subscribe({
       next: () => {
+        this.showDashboardNotice('info', noticeMessage);
         this.loadFavourites();
+        this.loadDashboardData();
+      },
+      error: () => {
+        this.showDashboardNotice('danger', 'Unable to remove saved item right now.');
       }
     });
+  }
+
+  get filteredSupportTickets(): any[] {
+    if (this.supportStatusFilter === 'ALL') {
+      return this.supportTickets;
+    }
+    return this.supportTickets.filter(t => (t.status || '').toUpperCase() === this.supportStatusFilter);
+  }
+
+  get supportBookingRefs(): string[] {
+    const refs = new Set<string>();
+    for (const b of this.myBookings || []) {
+      const r = (b?.bookingRef || b?.bookingReference || '').trim();
+      if (r) refs.add(r);
+    }
+    return Array.from(refs);
   }
 
   loadSupportTickets() {
@@ -4797,13 +6491,49 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   createSupportTicket() {
-    if (!this.currentUser || !this.ticketModel.subject || !this.ticketModel.message) return;
+    if (!this.currentUser) return;
+    const subject = (this.ticketModel.subject || '').trim();
+    const message = (this.ticketModel.message || '').trim();
+    const bookingRef = (this.ticketModel.bookingRef || '').trim();
+    if (!subject || !message) {
+      this.showDashboardNotice('danger', 'Please provide both a subject and details for your support ticket.', 5000);
+      return;
+    }
 
-    this.travellerService.createSupportTicket(this.ticketModel).subscribe({
-      next: () => {
-        alert('Support ticket created successfully! Our team will respond shortly.');
-        this.ticketModel = { category: 'BOOKING', subject: '', message: '' };
+    this.isCreatingTicket = true;
+    this.travellerService.createSupportTicket({
+      category: this.ticketModel.category || 'BOOKING',
+      bookingRef: bookingRef || null,
+      subject,
+      message
+    }).pipe(
+      finalize(() => { this.isCreatingTicket = false; })
+    ).subscribe({
+      next: (created) => {
+        const refLabel = created?.ticketRef ? ` (${created.ticketRef})` : '';
+        this.showDashboardNotice('success', `Support ticket${refLabel} created! Our team will respond shortly.`, 5000);
+        this.ticketModel = { category: 'BOOKING', bookingRef: '', subject: '', message: '' };
         this.loadSupportTickets();
+        this.loadDashboardData();
+      },
+      error: (err) => {
+        this.showDashboardNotice('danger', err?.error?.message || 'Unable to create support ticket right now.', 5000);
+      }
+    });
+  }
+
+  confirmCloseSupportTicket(ticketId: number) {
+    if (!this.currentUser || !ticketId) return;
+    this.travellerService.closeSupportTicket(ticketId).subscribe({
+      next: (updated) => {
+        this.pendingCloseTicketId = null;
+        this.supportTickets = this.supportTickets.map(t => t.id === ticketId ? updated : t);
+        this.showDashboardNotice('info', `Ticket ${updated?.ticketRef || ''} marked as closed.`, 5000);
+        this.loadDashboardData();
+      },
+      error: (err) => {
+        this.pendingCloseTicketId = null;
+        this.showDashboardNotice('danger', err?.error?.message || 'Unable to close support ticket right now.', 5000);
       }
     });
   }

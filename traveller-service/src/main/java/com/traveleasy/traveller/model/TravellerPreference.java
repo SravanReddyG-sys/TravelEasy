@@ -30,6 +30,24 @@ public class TravellerPreference {
     private String berthPreference = "LOWER"; // LOWER, UPPER, NO_PREFERENCE
 
     @Builder.Default
+    private String busTypePreference = "NO_PREFERENCE"; // SEATER, SLEEPER, SEATER_CUM_SLEEPER, NO_PREFERENCE
+
+    @Builder.Default
+    private String busAcPreference = "NO_PREFERENCE"; // AC, NON_AC, NO_PREFERENCE
+
+    @Builder.Default
+    private String hotelRoomTypePreference = "NO_PREFERENCE"; // STANDARD, DELUXE, SUITE, FAMILY, NO_PREFERENCE
+
+    @Builder.Default
+    private String hotelBedPreference = "NO_PREFERENCE"; // KING, QUEEN, TWIN, NO_PREFERENCE
+
+    @Builder.Default
+    private String hotelMealPreference = "NO_PREFERENCE"; // ROOM_ONLY, BREAKFAST_INCLUDED, HALF_BOARD, NO_PREFERENCE
+
+    @Builder.Default
+    private boolean nonSmokingRoom = true;
+
+    @Builder.Default
     private String mealPreference = "VEG"; // VEG, NON_VEG, JAIN, ANY
 
     @Builder.Default

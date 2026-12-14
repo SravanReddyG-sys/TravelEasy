@@ -26,18 +26,25 @@ public class TravellerProfile {
 
     private LocalDate dateOfBirth;
     private String gender;
+    private String nationality;
 
     @Column(length = 500)
     private String address;
+    @Column(length = 250)
+    private String locality;
     private String city;
     private String state;
     private String pincode;
 
+    private String mobileNumber;
     private String emergencyContactName;
     private String emergencyContactPhone;
 
     private String idProofType;
     private String idProofNumber;
+
+    @Column(length = 500)
+    private String profilePictureUrl;
 
     @Builder.Default
     private LocalDateTime updatedAt = LocalDateTime.now();

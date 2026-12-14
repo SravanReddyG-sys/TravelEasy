@@ -1,12 +1,18 @@
-import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, OnInit, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { Subscription } from 'rxjs';
 import {
   GuestFormEntry,
+  GuestGender,
   GuestType,
   HotelStaySummary,
   PhysicalRoomAllocation,
   RoomValidationResult
 } from '../../../../../models/hotel.model';
+import { CoTraveller, TravellerProfile } from '../../../../../models/traveller.model';
+import { AuthService } from '../../../../../services/auth.service';
+import { TravellerService } from '../../../../../services/traveller.service';
+import { computeAgeFromDob } from '../../../../../shared/utils/traveller-profile.util';
 import {
   DEFAULT_HOTEL_PLACEHOLDER,
   resolveImageUrl
@@ -15,6 +21,7 @@ import {
   addGuestToRoom,
   buildPhysicalRoomsFromStaySummary,
   formatStayDisplayDate,
+  generateGuestEntryId,
   isSameStayContextSignature,
   loadGuestAllocationState,
   loadStaySummaryFromSession,
@@ -239,9 +246,12 @@ import { PhysicalRoomGuestCardComponent } from '../physical-room-guest-card/phys
               [room]="room"
               [validationResult]="getRoomValidation(room.roomKey)"
               [showValidation]="showValidationBanner || attemptedContinue"
+              [quickFillOptions]="quickFillOptions"
+              [assignedGuestNames]="assignedGuestNames"
               (toggleExpand)="onToggleRoomExpand($event)"
               (addGuestTypeChange)="onRoomAddGuestTypeChange($event)"
               (addGuest)="onAddGuestToRoom($event)"
+              (quickAddGuest)="onQuickAddGuestToRoom($event)"
               (removeGuest)="onRemoveGuestFromRoom($event)"
               (guestChange)="onGuestFieldChange($event)"
             ></app-physical-room-guest-card>
@@ -365,9 +375,11 @@ import { PhysicalRoomGuestCardComponent } from '../physical-room-guest-card/phys
     }
   `]
 })
-export class GuestAllocationPageComponent implements OnInit, OnChanges {
+export class GuestAllocationPageComponent implements OnInit, OnChanges, OnDestroy {
   @Input() staySummary: HotelStaySummary | null = null;
   @Input() requestedHotelId: number | null = null;
+  @Input() travellerProfile: TravellerProfile | null = null;
+  @Input() coTravellers: CoTraveller[] = [];
 
   @Output() backToRoomSelection = new EventEmitter<void>();
   @Output() continueToReservationReview = new EventEmitter<{
@@ -382,14 +394,96 @@ export class GuestAllocationPageComponent implements OnInit, OnChanges {
   attemptedContinue = false;
   showValidationBanner = false;
 
+  private serviceProfile: TravellerProfile | null = null;
+  private serviceCoTravellers: CoTraveller[] = [];
+  private subs: Subscription[] = [];
+
+  constructor(
+    private authService: AuthService,
+    private travellerService: TravellerService
+  ) {}
+
   ngOnInit(): void {
+    this.subs.push(
+      this.travellerService.profile$.subscribe(p => {
+        this.serviceProfile = p;
+        this.tryAutoFillRoomOnePrimaryAdult();
+      }),
+      this.travellerService.coTravellers$.subscribe(list => {
+        this.serviceCoTravellers = list || [];
+      })
+    );
+
+    const user = this.authService.currentUserValue;
+    if (user && user.role === 'ROLE_CUSTOMER') {
+      if (!this.travellerProfile && !this.travellerService.getCachedProfile()) {
+        this.travellerService.getProfile().subscribe({ error: () => {} });
+      }
+      if ((!this.coTravellers || this.coTravellers.length === 0) && this.travellerService.getCachedCoTravellers().length === 0) {
+        this.travellerService.getCoTravellers().subscribe({ error: () => {} });
+      }
+    }
+
     this.initializeAllocationState();
   }
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['staySummary'] || changes['requestedHotelId']) {
       this.initializeAllocationState();
+    } else if (changes['travellerProfile']) {
+      this.tryAutoFillRoomOnePrimaryAdult();
     }
+  }
+
+  ngOnDestroy(): void {
+    this.subs.forEach(s => s.unsubscribe());
+  }
+
+  get activeProfile(): TravellerProfile | null {
+    return this.travellerProfile || this.serviceProfile || this.travellerService.getCachedProfile();
+  }
+
+  get activeCoTravellers(): CoTraveller[] {
+    if (this.coTravellers && this.coTravellers.length > 0) return this.coTravellers;
+    if (this.serviceCoTravellers.length > 0) return this.serviceCoTravellers;
+    return this.travellerService.getCachedCoTravellers();
+  }
+
+  get quickFillOptions(): Array<{ label: string; name: string; age: number | null; gender: string }> {
+    const options: Array<{ label: string; name: string; age: number | null; gender: string }> = [];
+    const p = this.activeProfile;
+    const user = this.authService.currentUserValue;
+    const selfName = (p?.fullName || user?.fullName || '').trim();
+    if (selfName) {
+      options.push({
+        label: `Myself (${selfName.split(/\s+/)[0]})`,
+        name: selfName,
+        age: computeAgeFromDob(p?.dateOfBirth),
+        gender: p?.gender || 'MALE'
+      });
+    }
+    for (const ct of this.activeCoTravellers) {
+      if (ct?.fullName?.trim()) {
+        options.push({
+          label: `${ct.fullName} (${ct.age})`,
+          name: ct.fullName.trim(),
+          age: computeAgeFromDob(ct.dateOfBirth) ?? ct.age ?? null,
+          gender: ct.gender || 'MALE'
+        });
+      }
+    }
+    return options;
+  }
+
+  get assignedGuestNames(): string[] {
+    const names: string[] = [];
+    for (const room of this.physicalRooms) {
+      for (const occ of room.occupants) {
+        const clean = (occ.name || '').trim().toLowerCase();
+        if (clean) names.push(clean);
+      }
+    }
+    return names;
   }
 
   get resolvedHotelImage(): string {
@@ -469,6 +563,32 @@ export class GuestAllocationPageComponent implements OnInit, OnChanges {
 
   onAddGuestToRoom(roomKey: string): void {
     this.physicalRooms = addGuestToRoom(this.physicalRooms, roomKey);
+    this.recomputeValidation();
+    this.persistCurrentState();
+  }
+
+  onQuickAddGuestToRoom(event: { roomKey: string; option: { name: string; age: number | null; gender: string } }): void {
+    const { roomKey, option } = event;
+    const isChild = option.age !== null && option.age >= 0 && option.age < 18;
+    const guestType: GuestType = isChild ? 'CHILD' : 'ADULT';
+    const mappedGender = this.normalizeHotelGender(option.gender);
+
+    this.physicalRooms = this.physicalRooms.map(room => {
+      if (room.roomKey !== roomKey || room.occupants.length >= room.maxOccupancy) {
+        return room;
+      }
+      const entry: GuestFormEntry = {
+        id: generateGuestEntryId(roomKey),
+        type: guestType,
+        name: option.name,
+        age: option.age,
+        gender: guestType === 'ADULT' ? mappedGender : null
+      };
+      return {
+        ...room,
+        occupants: [...room.occupants, entry]
+      };
+    });
     this.recomputeValidation();
     this.persistCurrentState();
   }
@@ -565,8 +685,44 @@ export class GuestAllocationPageComponent implements OnInit, OnChanges {
       canRestoreRooms ? savedAllocation!.activeExpandedRoomKey : null
     );
 
+    this.tryAutoFillRoomOnePrimaryAdult();
+
     this.attemptedContinue = false;
     this.showValidationBanner = false;
+    this.recomputeValidation();
+    this.persistCurrentState();
+  }
+
+  private normalizeHotelGender(raw?: string | null): GuestGender {
+    const upper = (raw || '').trim().toUpperCase();
+    if (upper === 'FEMALE') return 'FEMALE';
+    if (upper === 'OTHER') return 'OTHER';
+    if (upper === 'PREFER_NOT_TO_SAY') return 'PREFER_NOT_TO_SAY';
+    return 'MALE';
+  }
+
+  private tryAutoFillRoomOnePrimaryAdult(): void {
+    if (!this.physicalRooms || this.physicalRooms.length === 0) return;
+    const firstRoom = this.physicalRooms[0];
+    if (!firstRoom || firstRoom.occupants.length > 0 || firstRoom.maxOccupancy < 1) return;
+
+    const profile = this.activeProfile;
+    const user = this.authService.currentUserValue;
+    const fullName = (profile?.fullName || user?.fullName || '').trim();
+    if (!fullName) return;
+
+    const computedAge = computeAgeFromDob(profile?.dateOfBirth);
+    const initialAdult: GuestFormEntry = {
+      id: generateGuestEntryId(firstRoom.roomKey),
+      type: 'ADULT',
+      name: fullName,
+      age: computedAge !== null && computedAge >= 18 ? computedAge : null,
+      gender: profile?.gender ? this.normalizeHotelGender(profile.gender) : 'MALE'
+    };
+
+    this.physicalRooms = this.physicalRooms.map((room, index) =>
+      index === 0 ? { ...room, occupants: [initialAdult] } : room
+    );
     this.recomputeValidation();
     this.persistCurrentState();
   }

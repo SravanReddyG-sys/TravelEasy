@@ -136,13 +136,19 @@ import { HotelBookingCardViewModel } from '../../models/hotel-booking-view.model
             </button>
 
             <button
-              *ngIf="booking.isCompleted"
+              *ngIf="booking.isCompleted && !isReviewed"
               type="button"
               class="btn-hotel-review"
               (click)="rateReview.emit(booking.raw)"
             >
               Rate &amp; Review
             </button>
+            <span
+              *ngIf="booking.isCompleted && isReviewed"
+              class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-2 small fw-semibold"
+            >
+              <i class="fa-solid fa-star me-1"></i>Reviewed
+            </span>
           </div>
         </div>
       </div>
@@ -559,6 +565,7 @@ import { HotelBookingCardViewModel } from '../../models/hotel-booking-view.model
 })
 export class HotelBookingCardComponent {
   @Input() booking: HotelBookingCardViewModel | null = null;
+  @Input() isReviewed = false;
 
   @Output() openDetails = new EventEmitter<HotelBookingCardViewModel>();
   @Output() cancelBooking = new EventEmitter<HotelBookingCardViewModel>();

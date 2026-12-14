@@ -32,23 +32,35 @@ public class TravellerFavouriteService {
     @Transactional
     public TravellerFavouriteDto addFavourite(TravellerPrincipal principal, AddFavouriteRequest request) {
         String itemType = request.getItemType() != null ? request.getItemType().trim().toUpperCase() : "ROUTE";
+        String normalizedTitle = (request.getTitle() != null && !request.getTitle().trim().isEmpty())
+                ? request.getTitle().trim()
+                : "Saved Item";
 
-        // Check if already favourited
-        if (request.getItemId() != null && favouriteRepository.existsByUserIdAndItemTypeAndItemId(principal.getUserId(), itemType, request.getItemId())) {
-            // Already saved, return existing
-            TravellerFavourite existing = favouriteRepository.findByUserIdAndItemTypeOrderByCreatedAtDesc(principal.getUserId(), itemType)
-                    .stream()
-                    .filter(f -> request.getItemId().equals(f.getItemId()))
-                    .findFirst()
+        // Check if already favourited: positive itemId for concrete services (BUS/HOTEL), title-based for destinations/routes without IDs
+        boolean hasPositiveId = request.getItemId() != null && request.getItemId() > 0 && !"DESTINATION".equals(itemType);
+        if (hasPositiveId) {
+            if (favouriteRepository.existsByUserIdAndItemTypeAndItemId(principal.getUserId(), itemType, request.getItemId())) {
+                TravellerFavourite existing = favouriteRepository.findByUserIdAndItemTypeOrderByCreatedAtDesc(principal.getUserId(), itemType)
+                        .stream()
+                        .filter(f -> request.getItemId().equals(f.getItemId()))
+                        .findFirst()
+                        .orElse(null);
+                if (existing != null) return mapToDto(existing);
+            }
+        } else {
+            TravellerFavourite existingByTitle = favouriteRepository
+                    .findFirstByUserIdAndItemTypeAndTitleIgnoreCase(principal.getUserId(), itemType, normalizedTitle)
                     .orElse(null);
-            if (existing != null) return mapToDto(existing);
+            if (existingByTitle != null) {
+                return mapToDto(existingByTitle);
+            }
         }
 
         TravellerFavourite fav = TravellerFavourite.builder()
                 .userId(principal.getUserId())
                 .itemType(itemType)
                 .itemId(request.getItemId())
-                .title(request.getTitle() != null ? request.getTitle().trim() : "Saved Item")
+                .title(normalizedTitle)
                 .subtitle(request.getSubtitle() != null ? request.getSubtitle().trim() : "")
                 .metadataJson(request.getMetadataJson() != null ? request.getMetadataJson().trim() : "")
                 .build();

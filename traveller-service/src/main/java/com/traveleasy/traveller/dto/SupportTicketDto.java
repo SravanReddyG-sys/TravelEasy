@@ -16,6 +16,7 @@ public class SupportTicketDto {
     private Long userId;
     private String ticketRef;
     private String category;
+    private String bookingRef;
     private String subject;
     private String message;
     private String status;

@@ -3,6 +3,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HotelPublicDto } from '../../../../../models/hotel.model';
 import { HotelResultCardComponent } from '../hotel-result-card/hotel-result-card.component';
+import { TravellerPreferences } from '../../../../../models/traveller.model';
+import { hasActiveHotelPreference, matchesHotelPreferences } from '../../../../../shared/utils/traveller-profile.util';
 
 @Component({
   selector: 'app-hotel-results-list',
@@ -21,8 +23,16 @@ import { HotelResultCardComponent } from '../hotel-result-card/hotel-result-card
           </div>
         </div>
 
-        <!-- Sort By Dropdown -->
-        <div class="d-flex align-items-center gap-2">
+        <!-- Sort By & My Preferences Chip -->
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <button *ngIf="showPreferenceChip"
+                  type="button"
+                  class="btn btn-sm rounded-pill px-3 fw-semibold"
+                  [ngClass]="onlyMyPreferences ? 'btn-success' : 'btn-outline-success'"
+                  (click)="onlyMyPreferences = !onlyMyPreferences; onPageChange(1)">
+            <i class="fa-solid fa-wand-magic-sparkles me-1"></i>
+            My Preferences ({{ matchingHotelsCount }})
+          </button>
           <label class="text-muted smaller fw-semibold text-nowrap mb-0">Sort by:</label>
           <select
             class="form-select form-select-sm sort-select rounded-pill w-auto fw-semibold text-navy bg-white"
@@ -38,7 +48,7 @@ import { HotelResultCardComponent } from '../hotel-result-card/hotel-result-card
       </div>
 
       <!-- Filtered Empty State (0 matching after filter applied) -->
-      <div *ngIf="hotels.length === 0" class="empty-state-card bg-white rounded-4 border p-5 text-center shadow-sm">
+      <div *ngIf="visibleHotels.length === 0" class="empty-state-card bg-white rounded-4 border p-5 text-center shadow-sm">
         <div class="empty-icon-wrap mx-auto mb-3">
           <i class="fa-solid fa-filter-circle-xmark text-teal fs-2"></i>
         </div>
@@ -46,9 +56,14 @@ import { HotelResultCardComponent } from '../hotel-result-card/hotel-result-card
         <p class="text-secondary small mb-4" style="max-width: 480px; margin: 0 auto;">
           None of the hotels in {{ city }} match all your current filter options. Try loosening your price range or clearing selected amenities.
         </p>
-        <button type="button" class="btn btn-teal rounded-pill px-4 fw-bold" (click)="clearFilters.emit()">
-          <i class="fa-solid fa-rotate-left me-1"></i> Clear All Filters
-        </button>
+        <div class="d-flex flex-wrap justify-content-center gap-2">
+          <button *ngIf="onlyMyPreferences" type="button" class="btn btn-outline-success rounded-pill px-4 fw-bold" (click)="onlyMyPreferences = false">
+            Show All Hotels
+          </button>
+          <button type="button" class="btn btn-teal rounded-pill px-4 fw-bold" (click)="onlyMyPreferences = false; clearFilters.emit()">
+            <i class="fa-solid fa-rotate-left me-1"></i> Clear All Filters
+          </button>
+        </div>
       </div>
 
       <!-- Hotel Result Cards List -->
@@ -58,6 +73,7 @@ import { HotelResultCardComponent } from '../hotel-result-card/hotel-result-card
           [isSaved]="isHotelSaved(h.id)"
           [nights]="nights"
           [roomsCount]="roomsCount"
+          [preferenceMatchReasons]="getHotelMatchReasons(h)"
           (viewRooms)="viewRooms.emit($event)"
           (toggleFavourite)="toggleFavourite.emit($event)"
         ></app-hotel-result-card>
@@ -171,6 +187,9 @@ export class HotelResultsListComponent {
   @Input() sortBy = 'price_asc';
   @Input() pageSize = 6;
   @Input() currentPage = 1;
+  @Input() travellerPreferences: TravellerPreferences | null = null;
+
+  onlyMyPreferences = false;
 
   @Output() sortByChange = new EventEmitter<string>();
   @Output() pageChange = new EventEmitter<number>();
@@ -178,23 +197,40 @@ export class HotelResultsListComponent {
   @Output() viewRooms = new EventEmitter<HotelPublicDto>();
   @Output() toggleFavourite = new EventEmitter<HotelPublicDto>();
 
+  get showPreferenceChip(): boolean {
+    return (hasActiveHotelPreference(this.travellerPreferences) || this.matchingHotelsCount > 0) && this.hotels.length > 0;
+  }
+
+  get visibleHotels(): HotelPublicDto[] {
+    if (!this.onlyMyPreferences) return this.hotels;
+    return this.hotels.filter(h => matchesHotelPreferences(h, this.travellerPreferences).matches);
+  }
+
+  get matchingHotelsCount(): number {
+    return this.hotels.filter(h => matchesHotelPreferences(h, this.travellerPreferences).matches).length;
+  }
+
+  getHotelMatchReasons(hotel: HotelPublicDto): string[] {
+    return matchesHotelPreferences(hotel, this.travellerPreferences).reasons;
+  }
+
   get displayStartIndex(): number {
-    if (this.totalCount === 0 || this.hotels.length === 0) return 0;
+    if (this.totalCount === 0 || this.visibleHotels.length === 0) return 0;
     return (this.currentPage - 1) * this.pageSize + 1;
   }
 
   get displayEndIndex(): number {
-    if (this.totalCount === 0 || this.hotels.length === 0) return 0;
-    return Math.min(this.currentPage * this.pageSize, this.hotels.length);
+    if (this.totalCount === 0 || this.visibleHotels.length === 0) return 0;
+    return Math.min(this.currentPage * this.pageSize, this.visibleHotels.length);
   }
 
   get totalPages(): number {
-    return Math.max(1, Math.ceil(this.hotels.length / this.pageSize));
+    return Math.max(1, Math.ceil(this.visibleHotels.length / this.pageSize));
   }
 
   get pagedHotels(): HotelPublicDto[] {
     const start = (this.currentPage - 1) * this.pageSize;
-    return this.hotels.slice(start, start + this.pageSize);
+    return this.visibleHotels.slice(start, start + this.pageSize);
   }
 
   get pageNumbers(): number[] {
@@ -221,7 +257,8 @@ export class HotelResultsListComponent {
   }
 
   isHotelSaved(hotelId: number): boolean {
-    return Array.isArray(this.savedHotelIds) && this.savedHotelIds.includes(hotelId);
+    const numericId = Number(hotelId);
+    return Array.isArray(this.savedHotelIds) && this.savedHotelIds.some(savedId => Number(savedId) === numericId);
   }
 
   onSortChange(newSort: string) {

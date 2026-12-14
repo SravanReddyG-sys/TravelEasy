@@ -1019,14 +1019,14 @@ export class ReservationReviewPageComponent implements OnInit, OnChanges, OnDest
     const initialForm = createInitialPrimaryGuestForm({
       userFullName: currentUser?.fullName || this.cachedProfileData?.fullName,
       userEmail: currentUser?.email || this.cachedProfileData?.email,
-      userPhone: currentUser?.phone || this.cachedProfileData?.phone
+      userPhone: this.cachedProfileData?.mobileNumber || currentUser?.phone || this.cachedProfileData?.phone
     });
     this.primaryGuestForm = initialForm;
 
     const needsProfileFallback =
       !this.profileFetchAttempted &&
       !!currentUser?.token &&
-      (!initialForm.fullName || !initialForm.email);
+      (!initialForm.fullName || !initialForm.email || !initialForm.nationalNumber);
 
     if (needsProfileFallback) {
       this.profileFetchAttempted = true;
@@ -1048,13 +1048,14 @@ export class ReservationReviewPageComponent implements OnInit, OnChanges, OnDest
               nextForm.email = String(profile.email).trim();
               updated = true;
             }
+            const resolvedPhone = profile.mobileNumber || profile.phone;
             if (
               !this.dirtyFields.has('nationalNumber') &&
               !this.dirtyFields.has('dialCode') &&
               !nextForm.nationalNumber &&
-              profile.phone
+              resolvedPhone
             ) {
-              const parsed = parsePhoneIntoDialCodeAndNumber(profile.phone);
+              const parsed = parsePhoneIntoDialCodeAndNumber(resolvedPhone);
               if (parsed.nationalNumber) {
                 nextForm.dialCode = parsed.dialCode;
                 nextForm.nationalNumber = parsed.nationalNumber;

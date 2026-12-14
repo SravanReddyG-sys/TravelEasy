@@ -71,6 +71,14 @@ export interface AmenityBadge {
                 +{{ remainingAmenitiesCount }} more
               </span>
             </div>
+
+            <!-- Profile Preference Match Badge -->
+            <div *ngIf="preferenceMatchReasons.length > 0" class="mt-2">
+              <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1 smaller d-inline-flex align-items-center gap-1">
+                <i class="fa-solid fa-wand-magic-sparkles"></i>
+                <span>Matches Your Preference ({{ preferenceMatchReasons.join(' • ') }})</span>
+              </span>
+            </div>
           </div>
         </div>
 
@@ -288,6 +296,7 @@ export interface AmenityBadge {
 })
 export class HotelResultCardComponent {
   @Input({ required: true }) hotel!: HotelPublicDto;
+  @Input() preferenceMatchReasons: string[] = [];
   @Input() isSaved = false;
   @Input() nights = 1;
   @Input() roomsCount = 1;

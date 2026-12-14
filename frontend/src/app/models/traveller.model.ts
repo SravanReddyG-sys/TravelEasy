@@ -1,3 +1,5 @@
+export type IdProofType = 'AADHAAR' | 'PAN' | 'PASSPORT' | 'DRIVING_LICENCE' | 'VOTER_ID';
+
 export interface TravellerProfile {
   id?: number;
   userId?: number;
@@ -6,21 +8,55 @@ export interface TravellerProfile {
   fullName?: string;
   email?: string;
   phone?: string;
-  city?: string;
-  state?: string;
-  address?: string;
-  pincode?: string;
-  emergencyContactName?: string;
-  emergencyContactPhone?: string;
+  dateOfBirth?: string | null;
+  gender?: string | null;
+  nationality?: string | null;
+  address?: string | null;
+  locality?: string | null;
+  city?: string | null;
+  state?: string | null;
+  pincode?: string | null;
+  mobileNumber?: string | null;
+  emergencyContactName?: string | null;
+  emergencyContactPhone?: string | null;
+  idProofType?: string | null;
+  idProofNumber?: string | null;
+  profilePictureUrl?: string | null;
+  profileComplete?: boolean;
+  profileCompletionPercentage?: number;
+  updatedAt?: string;
 }
 
 export interface TravellerPreferences {
-  preferredSeat?: string;
+  id?: number;
+  userId?: number;
+  seatPreference?: string; // WINDOW | AISLE | NO_PREFERENCE
+  berthPreference?: string; // LOWER | UPPER | NO_PREFERENCE
+  busTypePreference?: string; // SEATER | SLEEPER | SEATER_CUM_SLEEPER | NO_PREFERENCE
+  busAcPreference?: string; // AC | NON_AC | NO_PREFERENCE
+  hotelRoomTypePreference?: string; // STANDARD | DELUXE | SUITE | FAMILY | NO_PREFERENCE
+  hotelBedPreference?: string; // KING | QUEEN | TWIN | NO_PREFERENCE
+  hotelMealPreference?: string; // ROOM_ONLY | BREAKFAST_INCLUDED | HALF_BOARD | NO_PREFERENCE
+  nonSmokingRoom?: boolean;
   mealPreference?: string;
-  preferredLanguage?: string;
   preferredCurrency?: string;
   emailNotifications?: boolean;
   smsNotifications?: boolean;
+  updatedAt?: string;
+}
+
+export interface CoTraveller {
+  id?: number;
+  userId?: number;
+  fullName: string;
+  dateOfBirth?: string | null;
+  age: number;
+  gender: 'MALE' | 'FEMALE' | 'OTHER' | 'PREFER_NOT_TO_SAY' | string;
+  relationship?: string | null;
+  idProofType?: string | null;
+  idProofNumber?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface FavouriteItem {

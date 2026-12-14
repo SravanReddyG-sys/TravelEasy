@@ -1,25 +1,36 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core';
+import { Component, Input, Output, EventEmitter, OnChanges, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { User } from '../../../models/user.model';
 import { FormattedNotification } from '../../../models/notification.model';
+import { resolveImageUrl } from '../../utils/image-url.util';
 
 @Component({
   selector: 'app-traveller-header',
   standalone: true,
   imports: [CommonModule, FormsModule],
   template: `
-    <header class="top-header sticky-top d-flex align-items-center justify-content-between px-4 bg-white border-bottom">
-      <!-- Brand Logo (Matches Home Page) -->
-      <a class="te-brand" (click)="onBrandClick()" role="button" [title]="currentUser ? 'Go to Dashboard' : 'Back to Home'">
-        <span class="te-brand-icon">
-          <i class="fa-solid fa-paper-plane"></i>
-        </span>
-        <span class="te-brand-text">Travel <span class="te-brand-blue">Easy</span></span>
-      </a>
+    <header class="top-header sticky-top d-flex align-items-center justify-content-between px-3 px-md-4 bg-white border-bottom">
+      <div class="d-flex align-items-center gap-2">
+        <!-- Mobile Hamburger Drawer Toggle (< 768px) -->
+        <button type="button"
+                class="btn btn-light border d-md-none d-inline-flex align-items-center justify-content-center rounded-3 mobile-drawer-btn"
+                aria-label="Toggle navigation menu"
+                (click)="onToggleMobileSidebar($event)">
+          <i class="fa-solid fa-bars text-navy"></i>
+        </button>
+
+        <!-- Brand Logo (Matches Home Page) -->
+        <a class="te-brand" (click)="onBrandClick()" role="button" [title]="currentUser ? 'Go to Dashboard' : 'Back to Home'">
+          <span class="te-brand-icon">
+            <i class="fa-solid fa-paper-plane"></i>
+          </span>
+          <span class="te-brand-text">Travel <span class="te-brand-blue">Easy</span></span>
+        </a>
+      </div>
 
       <!-- Global Search Input with Auto-Suggestions -->
-      <div class="header-search-box position-relative">
+      <div class="header-search-box position-relative d-none d-md-block">
         <div class="search-input-pill d-flex align-items-center px-3 py-2">
           <i class="fa-solid fa-magnifying-glass text-muted me-2"></i>
           <input 
@@ -103,8 +114,13 @@ import { FormattedNotification } from '../../../models/notification.model';
         <!-- User Pill with Dropdown -->
         <div class="position-relative">
           <div class="user-pill d-flex align-items-center gap-2 py-1 px-2 rounded-pill border cursor-pointer bg-white" (click)="onToggleUserMenu($event)">
-            <div class="user-avatar-circle d-flex align-items-center justify-content-center">
-              <span>{{ getUserInitials() }}</span>
+            <div class="user-avatar-circle d-flex align-items-center justify-content-center overflow-hidden">
+              <img *ngIf="resolvedAvatarUrl && !avatarImageFailed"
+                   [src]="resolvedAvatarUrl"
+                   [alt]="(currentUser?.fullName || 'Traveller') + ' avatar'"
+                   class="user-avatar-img"
+                   (error)="avatarImageFailed = true">
+              <span *ngIf="!resolvedAvatarUrl || avatarImageFailed">{{ getUserInitials() }}</span>
             </div>
             <div class="user-meta d-none d-sm-block text-start">
               <div class="fw-bold text-dark lh-1 small">{{ currentUser?.fullName || 'Traveller' }}</div>
@@ -252,6 +268,13 @@ import { FormattedNotification } from '../../../models/notification.model';
       color: #FFFFFF;
       font-weight: 700;
       font-size: 0.8rem;
+      flex-shrink: 0;
+    }
+    .user-avatar-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
     }
     .user-menu-dropdown {
       width: 220px;
@@ -263,10 +286,16 @@ import { FormattedNotification } from '../../../models/notification.model';
     .cursor-pointer {
       cursor: pointer;
     }
+    .mobile-drawer-btn {
+      width: 38px;
+      height: 38px;
+      flex-shrink: 0;
+    }
   `]
 })
-export class TravellerHeaderComponent {
+export class TravellerHeaderComponent implements OnChanges {
   @Input() currentUser: User | null = null;
+  @Input() profilePictureUrl: string | null = null;
   @Input() searchQuery = '';
   @Input() showSearchSuggestions = false;
   @Input() filteredSuggestions: any[] = [];
@@ -274,6 +303,18 @@ export class TravellerHeaderComponent {
   @Input() unreadNotificationsCount = 0;
   @Input() showNotifications = false;
   @Input() showUserMenu = false;
+
+  avatarImageFailed = false;
+
+  ngOnChanges(changes: SimpleChanges): void {
+    if (changes['profilePictureUrl'] || changes['currentUser']) {
+      this.avatarImageFailed = false;
+    }
+  }
+
+  get resolvedAvatarUrl(): string {
+    return resolveImageUrl(this.profilePictureUrl, '');
+  }
 
   @Output() navigateTab = new EventEmitter<string>();
   @Output() searchQueryChange = new EventEmitter<string>();
@@ -289,6 +330,7 @@ export class TravellerHeaderComponent {
   @Output() goHome = new EventEmitter<void>();
   @Output() loginClick = new EventEmitter<void>();
   @Output() registerClick = new EventEmitter<void>();
+  @Output() toggleMobileSidebar = new EventEmitter<void>();
 
   onBrandClick() {
     if (this.currentUser) {
@@ -304,6 +346,13 @@ export class TravellerHeaderComponent {
 
   onRegisterClick() {
     this.registerClick.emit();
+  }
+
+  onToggleMobileSidebar(event?: Event) {
+    if (event) {
+      event.stopPropagation();
+    }
+    this.toggleMobileSidebar.emit();
   }
 
   onNavigateTab(tab: string) {

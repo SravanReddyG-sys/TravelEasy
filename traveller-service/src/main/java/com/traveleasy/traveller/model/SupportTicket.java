@@ -26,8 +26,11 @@ public class SupportTicket {
     @Column(nullable = false, unique = true)
     private String ticketRef;
 
+    @Column(length = 64)
+    private String bookingRef;
+
     @Column(nullable = false)
-    private String category; // BOOKING, CANCELLATION, REFUND, GENERAL
+    private String category; // BOOKING, CANCELLATION, PAYMENT, REFUND, GENERAL
 
     @Column(nullable = false)
     private String subject;

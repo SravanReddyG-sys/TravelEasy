@@ -249,9 +249,12 @@ import { HotelBookingCardComponent } from '../hotel-booking-card/hotel-booking-c
                   <button *ngIf="b.isCancellable" class="btn btn-cancel-booking" (click)="cancelBooking.emit(b)">
                     Cancel Booking
                   </button>
-                  <button *ngIf="b.isCompleted" class="btn btn-outline-primary btn-sm rounded-3 px-3 py-1 fw-semibold" (click)="rateReview.emit(b.raw)">
+                  <button *ngIf="b.isCompleted && !isBookingReviewed(b.bookingRef)" class="btn btn-outline-primary btn-sm rounded-3 px-3 py-1 fw-semibold" (click)="rateReview.emit(b.raw)">
                     Rate & Review
                   </button>
+                  <span *ngIf="b.isCompleted && isBookingReviewed(b.bookingRef)" class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-2 small fw-semibold">
+                    <i class="fa-solid fa-star me-1"></i>Reviewed
+                  </span>
                 </div>
               </div>
             </div>
@@ -261,6 +264,7 @@ import { HotelBookingCardComponent } from '../hotel-booking-card/hotel-booking-c
           <ng-template #hotelBookingCardTpl>
             <app-hotel-booking-card
               [booking]="b"
+              [isReviewed]="isBookingReviewed(b.bookingRef)"
               (openDetails)="openDetails.emit($event)"
               (cancelBooking)="cancelBooking.emit($event)"
               (rateReview)="rateReview.emit($event)"
@@ -511,6 +515,7 @@ export class MyBookingsListComponent {
   @Input() paginationStartItem = 0;
   @Input() paginationEndItem = 0;
   @Input() pageNumbers: number[] = [];
+  @Input() reviewedBookingRefs: string[] = [];
 
   @Output() categoryTabChange = new EventEmitter<'ALL' | 'BUS' | 'HOTEL'>();
   @Output() searchQueryChange = new EventEmitter<string>();
@@ -545,5 +550,10 @@ export class MyBookingsListComponent {
 
   onImgError(e: any) {
     e.target.src = 'assets/images/travel-easy-bus.png';
+  }
+
+  isBookingReviewed(bookingRef?: string | null): boolean {
+    const normalized = (bookingRef || '').trim().toUpperCase();
+    return !!normalized && Array.isArray(this.reviewedBookingRefs) && this.reviewedBookingRefs.includes(normalized);
   }
 }

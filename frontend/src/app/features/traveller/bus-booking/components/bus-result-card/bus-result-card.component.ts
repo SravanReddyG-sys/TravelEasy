@@ -56,6 +56,13 @@ import { Schedule } from '../../../../../models/bus.model';
                   +{{ amenities.length - 3 }} more
                 </span>
               </div>
+
+              <!-- Profile Preference Match Badge -->
+              <div *ngIf="preferenceMatchReasons.length > 0" class="mt-2">
+                <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1 smaller">
+                  <i class="fa-solid fa-wand-magic-sparkles me-1"></i>Matches Your Preference ({{ preferenceMatchReasons.join(' • ') }})
+                </span>
+              </div>
             </div>
           </div>
         </div>
@@ -288,6 +295,7 @@ export class BusResultCardComponent {
   @Input({ required: true }) bus!: any;
   @Input() isSelected = false;
   @Input() isSaved = false;
+  @Input() preferenceMatchReasons: string[] = [];
 
   @Output() selectSeats = new EventEmitter<any>();
   @Output() saveToFavourites = new EventEmitter<any>();

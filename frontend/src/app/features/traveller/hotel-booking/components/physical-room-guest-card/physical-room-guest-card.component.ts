@@ -103,6 +103,25 @@ import {
               <span>Add Guest</span>
             </button>
 
+            <!-- Quick-Fill Saved Profile & Co-Traveller Chips -->
+            <div *ngIf="quickFillOptions.length > 0" class="mt-3 pt-2 border-top">
+              <div class="text-muted smaller fw-semibold mb-2">
+                <i class="fa-solid fa-bolt text-teal me-1"></i>Quick Add Saved Guests
+              </div>
+              <div class="d-flex flex-wrap gap-1">
+                <button
+                  *ngFor="let opt of quickFillOptions"
+                  type="button"
+                  class="btn btn-xs rounded-pill px-2 py-1 quick-guest-chip"
+                  [disabled]="isAtMaxCapacity || isOptionAlreadyAssigned(opt.name)"
+                  [title]="isOptionAlreadyAssigned(opt.name) ? 'Already assigned to a room' : 'Add ' + opt.label"
+                  (click)="onQuickAddOption(opt)"
+                >
+                  <i class="fa-solid fa-user-plus me-1"></i>{{ opt.label }}
+                </button>
+              </div>
+            </div>
+
             <div *ngIf="isAtMaxCapacity" class="text-amber small fw-medium mt-2 d-flex align-items-start gap-1">
               <i class="fa-solid fa-circle-info mt-1"></i>
               <span>Maximum room capacity ({{ room.maxOccupancy }}) reached.</span>
@@ -356,6 +375,21 @@ import {
       color: #1E3A8A;
       border: 1px solid #DBEAFE;
     }
+    .quick-guest-chip {
+      font-size: 0.72rem;
+      font-weight: 600;
+      background-color: #ECFEFF;
+      color: #0E7490;
+      border: 1px solid #A5F3FC;
+    }
+    .quick-guest-chip:hover:not(:disabled) {
+      background-color: #0891B2;
+      color: #FFFFFF;
+      border-color: #0891B2;
+    }
+    .quick-guest-chip:disabled {
+      opacity: 0.5;
+    }
     @media (min-width: 768px) {
       .border-end-md {
         border-right: 1px solid #E2E8F0;
@@ -367,10 +401,13 @@ export class PhysicalRoomGuestCardComponent {
   @Input({ required: true }) room!: PhysicalRoomAllocation;
   @Input({ required: true }) validationResult!: RoomValidationResult;
   @Input() showValidation = false;
+  @Input() quickFillOptions: Array<{ label: string; name: string; age: number | null; gender: string }> = [];
+  @Input() assignedGuestNames: string[] = [];
 
   @Output() toggleExpand = new EventEmitter<string>();
   @Output() addGuestTypeChange = new EventEmitter<{ roomKey: string; type: GuestType }>();
   @Output() addGuest = new EventEmitter<string>();
+  @Output() quickAddGuest = new EventEmitter<{ roomKey: string; option: { name: string; age: number | null; gender: string } }>();
   @Output() removeGuest = new EventEmitter<{ roomKey: string; guestId: string }>();
   @Output() guestChange = new EventEmitter<{ roomKey: string; guest: GuestFormEntry }>();
 
@@ -419,6 +456,17 @@ export class PhysicalRoomGuestCardComponent {
   onAddGuest(): void {
     if (this.isAtMaxCapacity) return;
     this.addGuest.emit(this.room.roomKey);
+  }
+
+  onQuickAddOption(option: { label: string; name: string; age: number | null; gender: string }): void {
+    if (this.isAtMaxCapacity || this.isOptionAlreadyAssigned(option.name)) return;
+    this.quickAddGuest.emit({ roomKey: this.room.roomKey, option });
+  }
+
+  isOptionAlreadyAssigned(name: string): boolean {
+    const clean = (name || '').trim().toLowerCase();
+    if (!clean) return false;
+    return this.assignedGuestNames.includes(clean);
   }
 
   onRemoveGuest(guestId: string): void {

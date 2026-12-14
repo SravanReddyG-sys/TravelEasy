@@ -19,14 +19,19 @@ public class TravellerProfileDto {
     private String email;
     private LocalDate dateOfBirth;
     private String gender;
+    private String nationality;
     private String address;
+    private String locality;
     private String city;
     private String state;
     private String pincode;
+    private String mobileNumber;
     private String emergencyContactName;
     private String emergencyContactPhone;
     private String idProofType;
     private String idProofNumber;
+    private String profilePictureUrl;
     private boolean profileComplete;
+    private int profileCompletionPercentage;
     private LocalDateTime updatedAt;
 }

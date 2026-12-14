@@ -381,4 +381,47 @@ public class ReviewControllerSecurityTest {
 
         verify(reviewRepository).findFeaturedReviews(4, PageRequest.of(0, 20));
     }
+
+    @Test
+    @DisplayName("POST /api/reviews - Invalid rating returns 400 Bad Request")
+    void submitReview_InvalidRating_Returns400() throws Exception {
+        mockMvc.perform(post("/api/reviews")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"serviceType\":\"BUS\",\"serviceId\":10,\"customerName\":\"Sneha\",\"rating\":6,\"comment\":\"Great trip\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Rating must be between 1 and 5 stars."));
+    }
+
+    @Test
+    @DisplayName("POST /api/reviews - Blank comment returns 400 Bad Request")
+    void submitReview_BlankComment_Returns400() throws Exception {
+        mockMvc.perform(post("/api/reviews")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"serviceType\":\"HOTEL\",\"serviceId\":5,\"customerName\":\"Sneha\",\"rating\":5,\"comment\":\"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Please enter review feedback (1 to 1000 characters)."));
+    }
+
+    @Test
+    @DisplayName("POST /api/reviews - Duplicate bookingRef returns 409 Conflict")
+    void submitReview_DuplicateBookingRef_Returns409() throws Exception {
+        when(reviewRepository.existsByBookingRefIgnoreCase("BKG-101")).thenReturn(true);
+
+        mockMvc.perform(post("/api/reviews")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingRef\":\"BKG-101\",\"serviceType\":\"BUS\",\"serviceId\":10,\"customerName\":\"Sneha\",\"rating\":5,\"comment\":\"Smooth ride!\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("A review has already been submitted for this booking."));
+    }
+
+    @Test
+    @DisplayName("GET /api/reviews/customer/{customerId} - Returns customer reviews")
+    void getCustomerReviews_Returns200() throws Exception {
+        Review r = Review.builder().id(9L).bookingRef("BKG-101").customerId(12L).rating(5).comment("Awesome").build();
+        when(reviewRepository.findByCustomerId(12L)).thenReturn(List.of(r));
+
+        mockMvc.perform(get("/api/reviews/customer/12"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].bookingRef").value("BKG-101"));
+    }
 }

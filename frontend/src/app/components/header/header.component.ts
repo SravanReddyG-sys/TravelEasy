@@ -2,6 +2,7 @@ import { Component, Input, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule, NavigationEnd } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { TravellerService } from '../../services/traveller.service';
 import { User } from '../../models/user.model';
 import { Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
@@ -43,10 +44,13 @@ import { filter } from 'rxjs/operators';
             <li class="te-nav-mobile-auth d-md-none">
               <ng-container *ngIf="currentUser; else mobileGuestButtons">
                 <div class="te-mobile-user-row">
-                  <span class="te-nav-username">
-                    <i class="fa-regular fa-user me-1"></i>
-                    {{ currentUser.fullName }}
-                  </span>
+                  <a [routerLink]="getDashboardRoute()" class="te-nav-user-pill text-decoration-none" (click)="closeMobileMenu()">
+                    <span class="te-nav-avatar">
+                      <img *ngIf="profileAvatarUrl && !avatarImageFailed" [src]="profileAvatarUrl" [alt]="currentUser.fullName" (error)="avatarImageFailed = true">
+                      <span *ngIf="!profileAvatarUrl || avatarImageFailed">{{ getUserInitials() }}</span>
+                    </span>
+                    <span class="te-nav-username">{{ currentUser.fullName }}</span>
+                  </a>
                   <button class="te-btn te-btn-outline w-100 mt-2" (click)="logout()">Logout</button>
                 </div>
               </ng-container>
@@ -62,10 +66,13 @@ import { filter } from 'rxjs/operators';
           <!-- Auth buttons (desktop) -->
           <div class="te-nav-actions">
             <ng-container *ngIf="currentUser; else guestButtons">
-              <span class="te-nav-username">
-                <i class="fa-regular fa-user me-1"></i>
-                {{ currentUser.fullName }}
-              </span>
+              <a [routerLink]="getDashboardRoute()" class="te-nav-user-pill text-decoration-none" title="Open Dashboard">
+                <span class="te-nav-avatar">
+                  <img *ngIf="profileAvatarUrl && !avatarImageFailed" [src]="profileAvatarUrl" [alt]="currentUser.fullName" (error)="avatarImageFailed = true">
+                  <span *ngIf="!profileAvatarUrl || avatarImageFailed">{{ getUserInitials() }}</span>
+                </span>
+                <span class="te-nav-username">{{ currentUser.fullName }}</span>
+              </a>
               <button class="te-btn te-btn-outline" (click)="logout()">Logout</button>
             </ng-container>
             <ng-template #guestButtons>
@@ -215,6 +222,45 @@ import { filter } from 'rxjs/operators';
       flex-shrink: 0;
     }
 
+    .te-nav-user-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 12px 4px 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .te-nav-user-pill:hover {
+      border-color: #93c5fd;
+      box-shadow: 0 3px 10px rgba(13, 91, 217, 0.12);
+    }
+
+    .te-nav-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      overflow: hidden;
+      background: linear-gradient(135deg, #0d5bd9, #0847ad);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .te-nav-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
     .te-nav-username {
       font-size: 14px;
       color: #0f172a;
@@ -332,19 +378,62 @@ export class HeaderComponent implements OnInit, OnDestroy {
   @Input() transparent: boolean = true;
 
   currentUser: User | null = null;
+  profileAvatarUrl: string = '';
+  avatarImageFailed = false;
   mobileMenuOpen: boolean = false;
   private authSub?: Subscription;
+  private profileSub?: Subscription;
 
-  constructor(private authService: AuthService, private router: Router) {}
+  constructor(
+    private authService: AuthService,
+    private travellerService: TravellerService,
+    private router: Router
+  ) {}
 
   ngOnInit() {
     this.authSub = this.authService.currentUser$.subscribe(user => {
       this.currentUser = user;
+      this.avatarImageFailed = false;
+      if (user && user.role === 'ROLE_CUSTOMER') {
+        this.travellerService.ensureProfileLoaded(user.id);
+      } else {
+        this.profileAvatarUrl = '';
+        if (!user) {
+          this.travellerService.clearSessionCache();
+        }
+      }
+    });
+
+    this.profileSub = this.travellerService.profile$.subscribe(profile => {
+      this.avatarImageFailed = false;
+      this.profileAvatarUrl = this.travellerService.resolveAvatarUrl(profile?.profilePictureUrl);
     });
   }
 
   ngOnDestroy() {
     this.authSub?.unsubscribe();
+    this.profileSub?.unsubscribe();
+  }
+
+  getUserInitials(): string {
+    const name = this.currentUser?.fullName || '';
+    if (!name.trim()) return 'TR';
+    const parts = name.trim().split(/\s+/);
+    if (parts.length === 1) return parts[0].substring(0, 2).toUpperCase();
+    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  }
+
+  getDashboardRoute(): string {
+    switch (this.currentUser?.role) {
+      case 'ROLE_ADMIN':
+        return '/admin';
+      case 'ROLE_BUS_OPERATOR':
+        return '/bus-operator';
+      case 'ROLE_HOTEL_MANAGER':
+        return '/hotel-manager';
+      default:
+        return '/customer/dashboard';
+    }
   }
 
   toggleMobileMenu() {

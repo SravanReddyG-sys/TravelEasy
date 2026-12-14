@@ -13,5 +13,6 @@ public interface TravellerFavouriteRepository extends JpaRepository<TravellerFav
     List<TravellerFavourite> findByUserIdAndItemTypeOrderByCreatedAtDesc(Long userId, String itemType);
     Optional<TravellerFavourite> findByIdAndUserId(Long id, Long userId);
     boolean existsByUserIdAndItemTypeAndItemId(Long userId, String itemType, Long itemId);
+    Optional<TravellerFavourite> findFirstByUserIdAndItemTypeAndTitleIgnoreCase(Long userId, String itemType, String title);
     long countByUserId(Long userId);
 }

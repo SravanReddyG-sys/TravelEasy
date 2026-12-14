@@ -34,6 +34,12 @@ public class TravellerPreferenceService {
 
         if (request.getSeatPreference() != null) pref.setSeatPreference(request.getSeatPreference().trim().toUpperCase());
         if (request.getBerthPreference() != null) pref.setBerthPreference(request.getBerthPreference().trim().toUpperCase());
+        if (request.getBusTypePreference() != null) pref.setBusTypePreference(request.getBusTypePreference().trim().toUpperCase());
+        if (request.getBusAcPreference() != null) pref.setBusAcPreference(request.getBusAcPreference().trim().toUpperCase());
+        if (request.getHotelRoomTypePreference() != null) pref.setHotelRoomTypePreference(request.getHotelRoomTypePreference().trim().toUpperCase());
+        if (request.getHotelBedPreference() != null) pref.setHotelBedPreference(request.getHotelBedPreference().trim().toUpperCase());
+        if (request.getHotelMealPreference() != null) pref.setHotelMealPreference(request.getHotelMealPreference().trim().toUpperCase());
+        if (request.getNonSmokingRoom() != null) pref.setNonSmokingRoom(request.getNonSmokingRoom());
         if (request.getMealPreference() != null) pref.setMealPreference(request.getMealPreference().trim().toUpperCase());
         if (request.getPreferredCurrency() != null) pref.setPreferredCurrency(request.getPreferredCurrency().trim().toUpperCase());
         if (request.getEmailNotifications() != null) pref.setEmailNotifications(request.getEmailNotifications());
@@ -50,6 +56,12 @@ public class TravellerPreferenceService {
                 .userId(pref.getUserId())
                 .seatPreference(pref.getSeatPreference())
                 .berthPreference(pref.getBerthPreference())
+                .busTypePreference(pref.getBusTypePreference() != null ? pref.getBusTypePreference() : "NO_PREFERENCE")
+                .busAcPreference(pref.getBusAcPreference() != null ? pref.getBusAcPreference() : "NO_PREFERENCE")
+                .hotelRoomTypePreference(pref.getHotelRoomTypePreference() != null ? pref.getHotelRoomTypePreference() : "NO_PREFERENCE")
+                .hotelBedPreference(pref.getHotelBedPreference() != null ? pref.getHotelBedPreference() : "NO_PREFERENCE")
+                .hotelMealPreference(pref.getHotelMealPreference() != null ? pref.getHotelMealPreference() : "NO_PREFERENCE")
+                .nonSmokingRoom(pref.isNonSmokingRoom())
                 .mealPreference(pref.getMealPreference())
                 .preferredCurrency(pref.getPreferredCurrency())
                 .emailNotifications(pref.isEmailNotifications())

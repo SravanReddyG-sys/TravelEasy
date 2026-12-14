@@ -12,6 +12,12 @@ import lombok.NoArgsConstructor;
 public class UpdatePreferenceRequest {
     private String seatPreference;
     private String berthPreference;
+    private String busTypePreference;
+    private String busAcPreference;
+    private String hotelRoomTypePreference;
+    private String hotelBedPreference;
+    private String hotelMealPreference;
+    private Boolean nonSmokingRoom;
     private String mealPreference;
     private String preferredCurrency;
     private Boolean emailNotifications;

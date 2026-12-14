@@ -94,6 +94,10 @@ export class BookingService {
     return this.http.get<any[]>(`${this.apiUrl}/reviews/service/${serviceType}/${serviceId}`);
   }
 
+  getCustomerReviews(customerId: number): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/reviews/customer/${customerId}`);
+  }
+
   getAllReviews(): Observable<any[]> {
     return this.http.get<any[]>(`${this.apiUrl}/reviews/admin/all`);
   }

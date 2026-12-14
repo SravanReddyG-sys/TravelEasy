@@ -55,6 +55,7 @@ public class TravellerDashboardService {
                 .userId(principal.getUserId())
                 .fullName(principal.getFullName())
                 .email(principal.getEmail())
+                .profilePictureUrl(profile != null ? profile.getProfilePictureUrl() : null)
                 .profileComplete(completionPercentage >= 80)
                 .profileCompletionPercentage(completionPercentage)
                 .totalBookings(totalBookings)

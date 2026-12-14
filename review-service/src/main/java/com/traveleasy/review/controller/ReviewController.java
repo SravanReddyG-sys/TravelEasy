@@ -59,12 +59,54 @@ public class ReviewController {
     }
 
     /**
-     * Public / Customer endpoint to submit a review.
+     * Public / Customer endpoint to submit a review with rating/comment validation and duplicate bookingRef guard.
      */
     @PostMapping
-    public ResponseEntity<Review> submitReview(@RequestBody Review review) {
+    public ResponseEntity<?> submitReview(@RequestBody(required = false) Review review) {
+        if (review == null) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Review payload is required."));
+        }
+        Integer rating = review.getRating();
+        if (rating == null || rating < 1 || rating > 5) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Rating must be between 1 and 5 stars."));
+        }
+        String comment = review.getComment() != null ? review.getComment().trim() : "";
+        if (comment.isEmpty() || comment.length() > 1000) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Please enter review feedback (1 to 1000 characters)."));
+        }
+
+        String normalizedBookingRef = review.getBookingRef() != null ? review.getBookingRef().trim() : null;
+        if (normalizedBookingRef != null && !normalizedBookingRef.isEmpty()) {
+            if (reviewRepository.existsByBookingRefIgnoreCase(normalizedBookingRef)) {
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .body(Map.of("message", "A review has already been submitted for this booking."));
+            }
+            review.setBookingRef(normalizedBookingRef);
+        } else {
+            review.setBookingRef(null);
+        }
+
+        if (review.getServiceType() != null) {
+            review.setServiceType(review.getServiceType().trim().toUpperCase());
+        }
+        if (review.getCustomerName() != null) {
+            review.setCustomerName(review.getCustomerName().trim());
+        }
+        review.setComment(comment);
+
         Review saved = reviewRepository.save(review);
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+    }
+
+    /**
+     * Customer endpoint returning reviews submitted by a given customer ID.
+     */
+    @GetMapping("/customer/{customerId}")
+    public ResponseEntity<List<Review>> getCustomerReviews(@PathVariable Long customerId) {
+        if (customerId == null || customerId <= 0) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
+        return ResponseEntity.ok(reviewRepository.findByCustomerId(customerId));
     }
 
     /**
