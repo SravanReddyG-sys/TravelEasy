@@ -1,6 +1,6 @@
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 
 @Component({
   selector: 'app-register-select',
@@ -80,7 +80,7 @@ import { RouterModule } from '@angular/router';
                 </li>
               </ul>
 
-              <a routerLink="/register/traveller" class="te-card-btn">
+              <a routerLink="/register/traveller" [queryParams]="returnUrlQueryParams" class="te-card-btn">
                 <span>Register as Traveller</span>
                 <i class="fa-solid fa-arrow-right"></i>
               </a>
@@ -169,7 +169,7 @@ import { RouterModule } from '@angular/router';
         <!-- Bottom Login Link -->
         <div class="te-bottom-link-wrap">
           <span class="te-bottom-text">Already have an account?</span>
-          <a routerLink="/login" class="te-bottom-login-btn">Log in</a>
+          <a routerLink="/login" [queryParams]="returnUrlQueryParams" class="te-bottom-login-btn">Log in</a>
         </div>
       </div>
     </div>
@@ -561,4 +561,11 @@ import { RouterModule } from '@angular/router';
     }
   `]
 })
-export class RegisterSelectComponent {}
+export class RegisterSelectComponent {
+  constructor(private route: ActivatedRoute) {}
+
+  get returnUrlQueryParams(): { returnUrl: string } | null {
+    const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+    return returnUrl ? { returnUrl } : null;
+  }
+}

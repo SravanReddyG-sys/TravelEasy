@@ -59,6 +59,28 @@ public class UserController {
         return null;
     }
 
+    private UserStatsResponse buildAggregateUserStats() {
+        long travellers = userRepository.countByRole(Role.ROLE_CUSTOMER);
+        long busOperators = userRepository.countByRole(Role.ROLE_BUS_OPERATOR);
+        long hotelOperators = userRepository.countByRole(Role.ROLE_HOTEL_MANAGER);
+        long totalUsers = travellers + busOperators + hotelOperators;
+
+        return UserStatsResponse.builder()
+                .totalUsers(totalUsers)
+                .travellers(travellers)
+                .busOperators(busOperators)
+                .hotelOperators(hotelOperators)
+                .build();
+    }
+
+    /**
+     * Public endpoint providing aggregate platform counts (no user PII) for the Home page.
+     */
+    @GetMapping("/public/stats")
+    public ResponseEntity<UserStatsResponse> getPublicUserStats() {
+        return ResponseEntity.ok(buildAggregateUserStats());
+    }
+
     /**
      * Administrative endpoint providing lightweight aggregate user statistics.
      * Uses database-level count queries and excludes administrator accounts.
@@ -71,19 +93,7 @@ public class UserController {
             return authError;
         }
 
-        long travellers = userRepository.countByRole(Role.ROLE_CUSTOMER);
-        long busOperators = userRepository.countByRole(Role.ROLE_BUS_OPERATOR);
-        long hotelOperators = userRepository.countByRole(Role.ROLE_HOTEL_MANAGER);
-        long totalUsers = travellers + busOperators + hotelOperators;
-
-        UserStatsResponse stats = UserStatsResponse.builder()
-                .totalUsers(totalUsers)
-                .travellers(travellers)
-                .busOperators(busOperators)
-                .hotelOperators(hotelOperators)
-                .build();
-
-        return ResponseEntity.ok(stats);
+        return ResponseEntity.ok(buildAggregateUserStats());
     }
 
     /**

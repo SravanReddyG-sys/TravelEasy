@@ -1,7 +1,8 @@
 import { Injectable, Injector } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { BehaviorSubject, Observable, take, tap } from 'rxjs';
+import { BehaviorSubject, Observable, of, take, tap } from 'rxjs';
+import { catchError, timeout } from 'rxjs/operators';
 import { User } from '../models/user.model';
 import { ApplicationDetails } from '../models/application-details.model';
 import { AdminUserStats, AdminPendingProvidersPage, AdminProviderDetails } from '../models/admin-dashboard.model';
@@ -324,6 +325,13 @@ export class AuthService {
 
   getUserStats(): Observable<AdminUserStats> {
     return this.http.get<AdminUserStats>(this.apiUrl + '/users/admin/stats');
+  }
+
+  getPublicUserStats(): Observable<AdminUserStats | null> {
+    return this.http.get<AdminUserStats>(this.apiUrl + '/users/public/stats').pipe(
+      timeout(4000),
+      catchError(() => of(null))
+    );
   }
 
   getPendingProviders(page = 0, size = 10): Observable<AdminPendingProvidersPage> {

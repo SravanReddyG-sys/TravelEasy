@@ -398,4 +398,42 @@ public class BusScheduleCancellationEndpointsTest {
         assertTrue(activeFound, "Active schedule should be found in search");
         assertFalse(cancelledFound, "Cancelled schedule must be excluded from search");
     }
+
+    @Test
+    @DisplayName("GET /api/buses/public/discovery - Returns active cities, popular routes, and counts")
+    void testPublicBusDiscovery_ReturnsPopularRoutesAndCounts() {
+        BusSchedule activeSchedule = createTestSchedule(308L);
+        activeSchedule.setOrigin("Bengaluru");
+        activeSchedule.setDestination("Ooty");
+        activeSchedule.setTravelDate(LocalDate.now().plusDays(5));
+        activeSchedule.setFare(799.0);
+        activeSchedule.setStatus("SCHEDULED");
+        scheduleRepository.save(activeSchedule);
+
+        ResponseEntity<Map> response = restTemplate.getForEntity(
+                getBaseUrl() + "/public/discovery",
+                Map.class
+        );
+
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        Map<String, Object> body = response.getBody();
+        assertNotNull(body);
+        assertTrue(body.get("cities") instanceof List<?>);
+        List<String> cities = (List<String>) body.get("cities");
+        assertTrue(cities.contains("Bengaluru"), "Expected Bengaluru in active bus cities");
+        assertTrue(cities.contains("Ooty"), "Expected Ooty in active bus cities");
+
+        assertTrue(body.get("popularRoutes") instanceof List<?>);
+        List<Map<String, Object>> routes = (List<Map<String, Object>>) body.get("popularRoutes");
+        assertFalse(routes.isEmpty(), "Expected at least one popular route");
+        assertTrue(routes.size() <= 8, "Expected popularRoutes to be capped at 8");
+        Map<String, Object> firstRoute = routes.get(0);
+        assertNotNull(firstRoute.get("origin"));
+        assertNotNull(firstRoute.get("destination"));
+        assertTrue(((Number) firstRoute.get("scheduleCount")).intValue() >= 1);
+        assertNotNull(firstRoute.get("nextTravelDate"));
+
+        assertTrue(((Number) body.get("totalActiveBuses")).longValue() >= 1L);
+        assertTrue(((Number) body.get("totalUpcomingSchedules")).intValue() >= 1);
+    }
 }

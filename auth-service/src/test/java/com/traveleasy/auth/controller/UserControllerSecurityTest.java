@@ -463,4 +463,19 @@ public class UserControllerSecurityTest {
                 .andExpect(jsonPath("$.status").value("PENDING"))
                 .andExpect(jsonPath("$.password").doesNotExist());
     }
+
+    @Test
+    @DisplayName("GET /api/users/public/stats - Without Token returns aggregate non-PII platform counts")
+    void getPublicUserStats_WithoutToken_Returns200AndCounts() throws Exception {
+        when(userRepository.countByRole(Role.ROLE_CUSTOMER)).thenReturn(120L);
+        when(userRepository.countByRole(Role.ROLE_BUS_OPERATOR)).thenReturn(15L);
+        when(userRepository.countByRole(Role.ROLE_HOTEL_MANAGER)).thenReturn(22L);
+
+        mockMvc.perform(get("/api/users/public/stats"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalUsers").value(157))
+                .andExpect(jsonPath("$.travellers").value(120))
+                .andExpect(jsonPath("$.busOperators").value(15))
+                .andExpect(jsonPath("$.hotelOperators").value(22));
+    }
 }

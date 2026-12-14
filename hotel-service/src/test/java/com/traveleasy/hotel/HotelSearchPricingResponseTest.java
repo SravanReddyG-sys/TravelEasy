@@ -280,4 +280,26 @@ public class HotelSearchPricingResponseTest {
         assertEquals(2200.0, dto.getMinPrice());
         assertNull(dto.getMinTotalPricePerRoomForStay()); // No dates requested
     }
+
+    @Test
+    @DisplayName("GET /api/hotels/public/summary - Returns active cities, count, and featured hotels")
+    void testPublicHotelSummary_ReturnsCitiesAndFeaturedHotels() {
+        HotelProperty hotel = createHotel("Coastal Retreat " + testCity, testCity);
+        hotel.setStarRating(5);
+        hotelRepository.save(hotel);
+        createRoom(hotel.getId(), "Sea View Suite", 4999.0, 4);
+
+        String url = "http://localhost:" + port + "/api/hotels/public/summary";
+        ResponseEntity<java.util.Map<String, Object>> resp = restTemplate.exchange(
+                url, HttpMethod.GET, null, new ParameterizedTypeReference<>() {});
+
+        assertEquals(HttpStatus.OK, resp.getStatusCode());
+        java.util.Map<String, Object> body = resp.getBody();
+        assertNotNull(body);
+        assertTrue(body.get("cities") instanceof List<?>);
+        assertTrue(((List<?>) body.get("cities")).contains(testCity));
+        assertTrue(((Number) body.get("totalActiveHotels")).intValue() >= 1);
+        assertTrue(body.get("featuredHotels") instanceof List<?>);
+        assertTrue(((List<?>) body.get("featuredHotels")).size() <= 6);
+    }
 }

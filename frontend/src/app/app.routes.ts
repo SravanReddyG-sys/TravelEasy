@@ -1,6 +1,11 @@
 import { Routes } from '@angular/router';
 import { HomeComponent } from './components/home/home.component';
 import { DestinationsComponent } from './components/destinations/destinations.component';
+import { HelpCenterComponent } from './components/support/help-center.component';
+import { ContactUsComponent } from './components/support/contact-us.component';
+import { FaqsComponent } from './components/support/faqs.component';
+import { TermsConditionsComponent } from './components/support/terms-conditions.component';
+import { PrivacyPolicyComponent } from './components/support/privacy-policy.component';
 import { LoginComponent } from './components/login/login.component';
 import { RegisterSelectComponent } from './components/register/register-select.component';
 import { TravellerRegisterComponent } from './components/register/traveller-register.component';
@@ -23,6 +28,12 @@ export const routes: Routes = [
   { path: '', redirectTo: 'home', pathMatch: 'full' },
   { path: 'home', component: HomeComponent, canActivate: [publicEntryRedirectGuard] },
   { path: 'destinations', component: DestinationsComponent },
+  { path: 'help-center', component: HelpCenterComponent },
+  { path: 'contact', component: ContactUsComponent },
+  { path: 'support', redirectTo: 'contact', pathMatch: 'full' },
+  { path: 'faqs', component: FaqsComponent },
+  { path: 'terms', component: TermsConditionsComponent },
+  { path: 'privacy', component: PrivacyPolicyComponent },
   { path: 'login', component: LoginComponent, canActivate: [publicEntryRedirectGuard] },
   { path: 'register', component: RegisterSelectComponent },
   { path: 'register/traveller', component: TravellerRegisterComponent },
@@ -35,6 +46,7 @@ export const routes: Routes = [
   { path: 'account-rejected', component: AccountRejectedComponent },
   { path: 'account-suspended', component: AccountSuspendedComponent },
   { path: 'customer', component: CustomerDashboardComponent },
+  { path: 'customer/dashboard', component: CustomerDashboardComponent },
   { path: 'customer/destinations', component: CustomerDashboardComponent },
   { path: 'customer/destinations/:slug', component: CustomerDashboardComponent },
   { path: 'customer/buses', component: CustomerDashboardComponent },

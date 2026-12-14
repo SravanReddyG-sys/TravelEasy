@@ -173,7 +173,7 @@ import { AuthService } from '../../services/auth.service';
             <!-- Bottom Create Account Prompt -->
             <div class="te-register-prompt">
               <span class="te-register-prompt-text">Don't have an account?</span>
-              <a routerLink="/register" class="te-create-btn">
+              <a routerLink="/register" [queryParams]="returnUrlQueryParams" class="te-create-btn">
                 Create New Account
               </a>
             </div>
@@ -648,6 +648,11 @@ export class LoginComponent {
   rememberMe = true;
   loading = false;
   errorMessage = '';
+
+  get returnUrlQueryParams(): { returnUrl: string } | null {
+    const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+    return returnUrl ? { returnUrl } : null;
+  }
 
   constructor(
     private authService: AuthService,

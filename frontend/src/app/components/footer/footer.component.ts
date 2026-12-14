@@ -29,8 +29,8 @@ import { NewsletterService } from '../../services/newsletter.service';
             <h4 class="te-footer-heading">Quick Links</h4>
             <ul class="te-footer-links">
               <li><a routerLink="/home">Home</a></li>
-              <li><a routerLink="/customer" fragment="buses">Buses</a></li>
-              <li><a routerLink="/customer" fragment="hotels">Hotels</a></li>
+              <li><a routerLink="/customer/buses">Buses</a></li>
+              <li><a routerLink="/customer/hotels">Hotels</a></li>
               <li><a (click)="goToAbout($event)" href="javascript:void(0)">About Us</a></li>
             </ul>
           </div>
@@ -39,11 +39,11 @@ import { NewsletterService } from '../../services/newsletter.service';
           <div class="te-footer-col">
             <h4 class="te-footer-heading">Support</h4>
             <ul class="te-footer-links">
-              <li><a href="javascript:void(0)">Help Center</a></li>
-              <li><a href="javascript:void(0)">Contact Us</a></li>
-              <li><a href="javascript:void(0)">FAQs</a></li>
-              <li><a href="javascript:void(0)">Terms &amp; Conditions</a></li>
-              <li><a href="javascript:void(0)">Privacy Policy</a></li>
+              <li><a routerLink="/help-center">Help Center</a></li>
+              <li><a routerLink="/contact">Contact Us</a></li>
+              <li><a routerLink="/faqs">FAQs</a></li>
+              <li><a routerLink="/terms">Terms &amp; Conditions</a></li>
+              <li><a routerLink="/privacy">Privacy Policy</a></li>
             </ul>
           </div>
 
@@ -55,7 +55,6 @@ import { NewsletterService } from '../../services/newsletter.service';
               <a class="te-social-icon" href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" aria-label="Instagram"><i class="fa-brands fa-instagram"></i></a>
               <a class="te-social-icon" href="https://x.com/" target="_blank" rel="noopener noreferrer" aria-label="Twitter"><i class="fa-brands fa-x-twitter"></i></a>
               <a class="te-social-icon" href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer" aria-label="YouTube"><i class="fa-brands fa-youtube"></i></a>
-              <a class="te-social-icon" href="https://www.linkedin.com/in/sravan-reddy-g-3546242b4/?isSelfProfile=true" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn"><i class="fa-brands fa-linkedin-in"></i></a>
             </div>
           </div>
 
@@ -99,7 +98,6 @@ import { NewsletterService } from '../../services/newsletter.service';
 
         <div class="te-footer-bottom">
           <span>&copy; 2026 Travel Easy. All rights reserved.</span>
-          <span>Made with <i class="fa-solid fa-heart te-heart"></i> for travellers across India</span>
         </div>
       </div>
     </footer>
@@ -277,12 +275,11 @@ import { NewsletterService } from '../../services/newsletter.service';
       border-top: 1px solid #e2e8f0;
       padding: 18px 0;
       display: flex;
-      justify-content: space-between;
+      justify-content: flex-start;
       align-items: center;
       font-size: 13px;
       color: #64748b;
     }
-    .te-heart { color: #ef4444; }
 
     /* ============ RESPONSIVE ============ */
     @media (max-width: 1100px) {

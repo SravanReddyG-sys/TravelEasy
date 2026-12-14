@@ -1,12 +1,35 @@
-import { Component } from '@angular/core';
+import { Component, HostListener, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
+import { forkJoin } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { User } from '../../models/user.model';
 import { Destination } from '../../models/destination.model';
 import { getHomeFeaturedDestinations } from '../../shared/data/destinations.catalog';
-import { NewsletterService } from '../../services/newsletter.service';
+import { FeaturedReviewItem, ReviewService } from '../../services/review.service';
+import { BusService, PopularBusRouteItem } from '../../services/bus.service';
+import { HotelService } from '../../services/hotel.service';
+import { HotelPublicDto } from '../../models/hotel.model';
+import { DEFAULT_HOTEL_PLACEHOLDER, resolveImageUrl } from '../../shared/utils/image-url.util';
+
+interface TestimonialCard {
+  name: string;
+  review: string;
+  rating: number;
+  role: string;
+}
+
+interface FeaturedHotelCard {
+  id: number;
+  name: string;
+  city: string;
+  propertyType: string;
+  starRating: number;
+  minPrice?: number | null;
+  imageUrl: string;
+  subtitle: string;
+}
 
 @Component({
   selector: 'app-home',
@@ -78,47 +101,61 @@ import { NewsletterService } from '../../services/newsletter.service';
       <div class="te-search-wrapper">
         <div class="te-search-panel">
           <!-- Tabs -->
-          <div class="te-search-tabs">
-            <button type="button" class="te-tab" [class.te-tab--active]="searchTab === 'bus'" (click)="setTab('bus')">
+          <div class="te-search-tabs" role="tablist" aria-label="Search travel mode">
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="searchTab === 'bus'"
+              class="te-tab"
+              [class.te-tab--active]="searchTab === 'bus'"
+              (click)="setTab('bus')"
+            >
               <i class="fa-solid fa-bus me-2"></i>Buses
             </button>
-            <button type="button" class="te-tab" [class.te-tab--active]="searchTab === 'hotel'" (click)="setTab('hotel')">
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="searchTab === 'hotel'"
+              class="te-tab"
+              [class.te-tab--active]="searchTab === 'hotel'"
+              (click)="setTab('hotel')"
+            >
               <i class="fa-solid fa-bed me-2"></i>Hotels
             </button>
           </div>
 
           <!-- Bus Search -->
           <div class="te-search-form" *ngIf="searchTab === 'bus'">
-            <div *ngIf="busErrorMessage" class="te-search-error">
+            <div *ngIf="busErrorMessage" class="te-search-error" role="alert">
               <i class="fa-solid fa-circle-exclamation me-2"></i>{{ busErrorMessage }}
             </div>
 
             <div class="te-search-fields">
               <div class="te-field">
-                <label class="te-field-label">From</label>
+                <label class="te-field-label" for="homeBusFrom">From</label>
                 <div class="te-input-wrap">
                   <i class="fa-solid fa-location-dot te-input-icon"></i>
-                  <input type="text" class="te-input" [class.te-input--error]="busErrors.from" [(ngModel)]="busFrom" (input)="clearBusError('from')" placeholder="Enter source city" list="tePopularCities">
+                  <input id="homeBusFrom" type="text" class="te-input" [class.te-input--error]="busErrors.from" [(ngModel)]="busFrom" (input)="clearBusError('from')" placeholder="Enter source city" list="tePopularCities">
                 </div>
               </div>
 
-              <button type="button" class="te-swap-btn" (click)="swapCities()" title="Swap source and destination">
+              <button type="button" class="te-swap-btn" (click)="swapCities()" title="Swap source and destination" aria-label="Swap source and destination cities">
                 <i class="fa-solid fa-arrow-right-arrow-left"></i>
               </button>
 
               <div class="te-field">
-                <label class="te-field-label">To</label>
+                <label class="te-field-label" for="homeBusTo">To</label>
                 <div class="te-input-wrap">
                   <i class="fa-solid fa-location-dot te-input-icon"></i>
-                  <input type="text" class="te-input" [class.te-input--error]="busErrors.to" [(ngModel)]="busTo" (input)="clearBusError('to')" placeholder="Enter destination city" list="tePopularCities">
+                  <input id="homeBusTo" type="text" class="te-input" [class.te-input--error]="busErrors.to" [(ngModel)]="busTo" (input)="clearBusError('to')" placeholder="Enter destination city" list="tePopularCities">
                 </div>
               </div>
 
               <div class="te-field">
-                <label class="te-field-label">Travel Date</label>
+                <label class="te-field-label" for="homeBusDate">Travel Date</label>
                 <div class="te-input-wrap">
                   <i class="fa-regular fa-calendar te-input-icon"></i>
-                  <input type="date" class="te-input" [class.te-input--error]="busErrors.date" [(ngModel)]="busDate" (input)="clearBusError('date')" [min]="minDate">
+                  <input id="homeBusDate" type="date" class="te-input" [class.te-input--error]="busErrors.date" [(ngModel)]="busDate" (input)="clearBusError('date')" [min]="minDate">
                 </div>
               </div>
 
@@ -135,28 +172,114 @@ import { NewsletterService } from '../../services/newsletter.service';
               <i class="fa-solid fa-circle-exclamation me-2"></i>{{ hotelErrorMessage }}
             </div>
 
-            <div class="te-search-fields">
-              <div class="te-field te-field--wide">
-                <label class="te-field-label">City / Destination</label>
+            <div class="te-search-fields te-search-fields--hotel">
+              <div class="te-field te-field--hotel-city">
+                <label class="te-field-label" for="homeHotelCity">City / Destination</label>
                 <div class="te-input-wrap">
                   <i class="fa-solid fa-location-dot te-input-icon"></i>
-                  <input type="text" class="te-input" [class.te-input--error]="hotelErrors.city" [(ngModel)]="hotelCity" (input)="clearHotelError('city')" placeholder="Enter city or destination" list="tePopularCities">
+                  <input id="homeHotelCity" type="text" class="te-input" [class.te-input--error]="hotelErrors.city" [(ngModel)]="hotelCity" (input)="clearHotelError('city')" placeholder="Enter city or destination" list="tePopularCities">
                 </div>
               </div>
 
-              <div class="te-field">
-                <label class="te-field-label">Check-in Date</label>
+              <div class="te-field te-field--hotel-date">
+                <label class="te-field-label" for="homeHotelCheckIn">Check-in Date</label>
                 <div class="te-input-wrap">
                   <i class="fa-regular fa-calendar te-input-icon"></i>
-                  <input type="date" class="te-input" [class.te-input--error]="hotelErrors.checkIn" [(ngModel)]="hotelCheckIn" (input)="onCheckInChange()" [min]="minDate">
+                  <input id="homeHotelCheckIn" type="date" class="te-input" [class.te-input--error]="hotelErrors.checkIn" [(ngModel)]="hotelCheckIn" (input)="onCheckInChange()" [min]="minDate">
                 </div>
               </div>
 
-              <div class="te-field">
-                <label class="te-field-label">Check-out Date</label>
+              <div class="te-field te-field--hotel-date">
+                <label class="te-field-label" for="homeHotelCheckOut">Check-out Date</label>
                 <div class="te-input-wrap">
                   <i class="fa-regular fa-calendar te-input-icon"></i>
-                  <input type="date" class="te-input" [class.te-input--error]="hotelErrors.checkOut" [(ngModel)]="hotelCheckOut" (input)="clearHotelError('checkOut')" [min]="minCheckOutDate">
+                  <input id="homeHotelCheckOut" type="date" class="te-input" [class.te-input--error]="hotelErrors.checkOut" [(ngModel)]="hotelCheckOut" (input)="clearHotelError('checkOut')" [min]="minCheckOutDate">
+                </div>
+              </div>
+
+              <!-- Guests Popover Trigger -->
+              <div class="te-field te-field--popover">
+                <span class="te-field-label">Guests</span>
+                <button
+                  type="button"
+                  class="te-picker-trigger"
+                  [class.te-picker-trigger--open]="isGuestsOpen"
+                  (click)="toggleGuestsPopover($event)"
+                  [attr.aria-expanded]="isGuestsOpen"
+                  aria-label="Select guests"
+                >
+                  <i class="fa-solid fa-user-group te-picker-icon"></i>
+                  <span class="te-picker-text">{{ guestsSummary }}</span>
+                  <i class="fa-solid fa-chevron-down te-picker-chevron" [class.te-picker-chevron--open]="isGuestsOpen"></i>
+                </button>
+
+                <div *ngIf="isGuestsOpen" class="te-popover" (click)="$event.stopPropagation()">
+                  <div class="te-popover-header">Guests &amp; Occupants</div>
+
+                  <div class="te-stepper-row">
+                    <div>
+                      <div class="te-stepper-title">Adults</div>
+                      <div class="te-stepper-sub">Ages 18 or above</div>
+                    </div>
+                    <div class="te-stepper-controls">
+                      <button type="button" class="te-stepper-btn" [disabled]="hotelAdults <= 1" (click)="decrementAdults()" aria-label="Decrease adults">-</button>
+                      <span class="te-stepper-val">{{ hotelAdults }}</span>
+                      <button type="button" class="te-stepper-btn" [disabled]="hotelAdults >= 16" (click)="incrementAdults()" aria-label="Increase adults">+</button>
+                    </div>
+                  </div>
+
+                  <div class="te-stepper-row te-stepper-row--bordered">
+                    <div>
+                      <div class="te-stepper-title">Children</div>
+                      <div class="te-stepper-sub">Ages 0 to 17</div>
+                    </div>
+                    <div class="te-stepper-controls">
+                      <button type="button" class="te-stepper-btn" [disabled]="hotelChildren <= 0" (click)="decrementChildren()" aria-label="Decrease children">-</button>
+                      <span class="te-stepper-val">{{ hotelChildren }}</span>
+                      <button type="button" class="te-stepper-btn" [disabled]="hotelChildren >= 10" (click)="incrementChildren()" aria-label="Increase children">+</button>
+                    </div>
+                  </div>
+
+                  <div class="te-popover-footer">
+                    <button type="button" class="te-popover-done" (click)="isGuestsOpen = false">Done</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Rooms Popover Trigger -->
+              <div class="te-field te-field--popover te-field--rooms">
+                <span class="te-field-label">Rooms</span>
+                <button
+                  type="button"
+                  class="te-picker-trigger"
+                  [class.te-picker-trigger--open]="isRoomsOpen"
+                  (click)="toggleRoomsPopover($event)"
+                  [attr.aria-expanded]="isRoomsOpen"
+                  aria-label="Select rooms"
+                >
+                  <i class="fa-solid fa-bed te-picker-icon"></i>
+                  <span class="te-picker-text">{{ roomsSummary }}</span>
+                  <i class="fa-solid fa-chevron-down te-picker-chevron" [class.te-picker-chevron--open]="isRoomsOpen"></i>
+                </button>
+
+                <div *ngIf="isRoomsOpen" class="te-popover te-popover--right" (click)="$event.stopPropagation()">
+                  <div class="te-popover-header">Rooms</div>
+
+                  <div class="te-stepper-row">
+                    <div>
+                      <div class="te-stepper-title">Rooms</div>
+                      <div class="te-stepper-sub">Minimum 1 room</div>
+                    </div>
+                    <div class="te-stepper-controls">
+                      <button type="button" class="te-stepper-btn" [disabled]="hotelRooms <= 1" (click)="decrementRooms()" aria-label="Decrease rooms">-</button>
+                      <span class="te-stepper-val">{{ hotelRooms }}</span>
+                      <button type="button" class="te-stepper-btn" [disabled]="hotelRooms >= 10" (click)="incrementRooms()" aria-label="Increase rooms">+</button>
+                    </div>
+                  </div>
+
+                  <div class="te-popover-footer">
+                    <button type="button" class="te-popover-done" (click)="isRoomsOpen = false">Done</button>
+                  </div>
                 </div>
               </div>
 
@@ -217,6 +340,110 @@ import { NewsletterService } from '../../services/newsletter.service';
       </div>
     </section>
 
+    <!-- ===================== POPULAR BUS ROUTES ===================== -->
+    <section class="te-routes-section">
+      <div class="te-container">
+        <div class="te-section-header">
+          <div class="te-section-left">
+            <div class="te-section-label">POPULAR BUS ROUTES</div>
+            <h2 class="te-section-title">Trending Intercity Connections</h2>
+            <p class="te-section-sub">Jump directly to live bus schedules and seat maps on top routes</p>
+          </div>
+          <a class="te-view-all" routerLink="/customer/buses">
+            Explore All Buses <i class="fa-solid fa-arrow-right ms-1"></i>
+          </a>
+        </div>
+
+        <div class="te-routes-grid">
+          <div
+            class="te-route-card"
+            *ngFor="let route of popularBusRoutes"
+            role="button"
+            tabindex="0"
+            (click)="openPopularRoute(route)"
+            (keydown.enter)="openPopularRoute(route)"
+            (keydown.space)="$event.preventDefault(); openPopularRoute(route)"
+            [attr.aria-label]="'Search buses from ' + route.origin + ' to ' + route.destination"
+          >
+            <div class="te-route-top">
+              <span class="te-route-badge">
+                <i class="fa-solid fa-bus me-1"></i>
+                {{ route.scheduleCount > 0 ? route.scheduleCount + ' Trips' : 'Daily Coaches' }}
+              </span>
+              <span class="te-route-fare" *ngIf="route.minFare && route.minFare > 0">
+                From ₹{{ route.minFare | number:'1.0-0' }}
+              </span>
+            </div>
+
+            <div class="te-route-cities">
+              <span class="te-route-city">{{ route.origin }}</span>
+              <i class="fa-solid fa-arrow-right te-route-arrow-mid"></i>
+              <span class="te-route-city">{{ route.destination }}</span>
+            </div>
+
+            <div class="te-route-footer">
+              <span class="te-route-meta">AC Sleeper &amp; Seater Options</span>
+              <span class="te-route-cta">View Buses <i class="fa-solid fa-chevron-right ms-1"></i></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== FEATURED HOTELS ===================== -->
+    <section class="te-hotels-section">
+      <div class="te-container">
+        <div class="te-section-header">
+          <div class="te-section-left">
+            <div class="te-section-label">FEATURED STAYS</div>
+            <h2 class="te-section-title">Handpicked Hotels &amp; Resorts</h2>
+            <p class="te-section-sub">Verified properties with real-time room availability and instant booking</p>
+          </div>
+          <a class="te-view-all" routerLink="/customer/hotels">
+            Browse All Hotels <i class="fa-solid fa-arrow-right ms-1"></i>
+          </a>
+        </div>
+
+        <div class="te-hotels-grid">
+          <div
+            class="te-hotel-card"
+            *ngFor="let hotel of featuredHotels"
+            role="button"
+            tabindex="0"
+            (click)="openFeaturedHotel(hotel)"
+            (keydown.enter)="openFeaturedHotel(hotel)"
+            (keydown.space)="$event.preventDefault(); openFeaturedHotel(hotel)"
+            [attr.aria-label]="'Explore ' + hotel.name + ' in ' + hotel.city"
+          >
+            <div class="te-hotel-img-wrap">
+              <img [src]="hotel.imageUrl" [alt]="hotel.name" class="te-hotel-img" (error)="onHotelImageError($event)">
+              <span class="te-hotel-type-badge">{{ hotel.propertyType }}</span>
+              <span class="te-hotel-rating-badge" *ngIf="hotel.starRating > 0">
+                <i class="fa-solid fa-star me-1"></i>{{ hotel.starRating }}
+              </span>
+            </div>
+            <div class="te-hotel-body">
+              <div class="te-hotel-city">
+                <i class="fa-solid fa-location-dot me-1"></i>{{ hotel.city }}
+              </div>
+              <h3 class="te-hotel-name">{{ hotel.name }}</h3>
+              <p class="te-hotel-sub">{{ hotel.subtitle }}</p>
+              <div class="te-hotel-footer">
+                <div class="te-hotel-price" *ngIf="hotel.minPrice && hotel.minPrice > 0; else exploreStayPrice">
+                  <span class="te-hotel-price-val">₹{{ hotel.minPrice | number:'1.0-0' }}</span>
+                  <span class="te-hotel-price-unit">/ night</span>
+                </div>
+                <ng-template #exploreStayPrice>
+                  <span class="te-hotel-price-unit">Check live rates</span>
+                </ng-template>
+                <span class="te-route-cta">Book Stay <i class="fa-solid fa-chevron-right ms-1"></i></span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ===================== TRAVEL MADE SIMPLER ===================== -->
     <section class="te-simpler" id="about">
       <div class="te-container">
@@ -235,7 +462,7 @@ import { NewsletterService } from '../../services/newsletter.service';
                   <i class="fa-solid fa-users"></i>
                 </div>
                 <div>
-                  <div class="te-stat-number">10,000+</div>
+                  <div class="te-stat-number">{{ platformStats.travellers }}</div>
                   <div class="te-stat-label">Happy Travellers</div>
                 </div>
               </div>
@@ -244,7 +471,7 @@ import { NewsletterService } from '../../services/newsletter.service';
                   <i class="fa-solid fa-bus"></i>
                 </div>
                 <div>
-                  <div class="te-stat-number">500+</div>
+                  <div class="te-stat-number">{{ platformStats.busOperators }}</div>
                   <div class="te-stat-label">Bus Operators</div>
                 </div>
               </div>
@@ -253,7 +480,7 @@ import { NewsletterService } from '../../services/newsletter.service';
                   <i class="fa-solid fa-building"></i>
                 </div>
                 <div>
-                  <div class="te-stat-number">2,000+</div>
+                  <div class="te-stat-number">{{ platformStats.hotels }}</div>
                   <div class="te-stat-label">Hotels &amp; Stays</div>
                 </div>
               </div>
@@ -262,7 +489,7 @@ import { NewsletterService } from '../../services/newsletter.service';
                   <i class="fa-solid fa-location-dot"></i>
                 </div>
                 <div>
-                  <div class="te-stat-number">1,000+</div>
+                  <div class="te-stat-number">{{ platformStats.destinations }}</div>
                   <div class="te-stat-label">Destinations</div>
                 </div>
               </div>
@@ -279,8 +506,84 @@ import { NewsletterService } from '../../services/newsletter.service';
       </div>
     </section>
 
+    <!-- ===================== PARTNER ONBOARDING ===================== -->
+    <section class="te-partners" id="partners">
+      <div class="te-container">
+        <div class="te-section-header">
+          <div class="te-section-left">
+            <div class="te-section-label te-section-label--blue">PARTNER WITH TRAVEL EASY</div>
+            <h2 class="te-section-title">Grow Your Travel Business With Us</h2>
+            <p class="te-section-sub">Join verified bus operators and hospitality partners reaching thousands of active travellers across India.</p>
+          </div>
+          <a routerLink="/register" class="te-view-all">
+            Compare All Account Types <i class="fa-solid fa-arrow-right ms-1"></i>
+          </a>
+        </div>
+
+        <div class="te-partners-grid">
+          <!-- Bus Operator Partner Card -->
+          <article class="te-partner-card">
+            <div class="te-partner-media">
+              <img src="assets/images/bus-operator-card.png" alt="Bus Operator Fleet Management" class="te-partner-img">
+              <span class="te-partner-pill">
+                <i class="fa-solid fa-bus me-1"></i> Bus Fleet Owners
+              </span>
+            </div>
+            <div class="te-partner-body">
+              <h3 class="te-partner-title">Register as a Bus Operator</h3>
+              <p class="te-partner-desc">Manage multi-stop routes, interactive upper/lower deck seat maps, segment fares, and live departure schedules from one unified console.</p>
+              <ul class="te-partner-perks">
+                <li><i class="fa-solid fa-circle-check"></i> Custom bus templates &amp; dynamic route stop matrix</li>
+                <li><i class="fa-solid fa-circle-check"></i> Real-time seat holds &amp; instant ticket confirmations</li>
+                <li><i class="fa-solid fa-circle-check"></i> Fast KYC onboarding &amp; automated payout tracking</li>
+              </ul>
+              <div class="te-partner-actions">
+                <a routerLink="/register/bus-operator" class="te-partner-btn te-partner-btn--primary">
+                  Register as Bus Operator <i class="fa-solid fa-arrow-right ms-2"></i>
+                </a>
+              </div>
+            </div>
+          </article>
+
+          <!-- Hotel Partner Card -->
+          <article class="te-partner-card">
+            <div class="te-partner-media">
+              <img src="assets/images/hotel-partner-card.png" alt="Hotel Partner Property Console" class="te-partner-img">
+              <span class="te-partner-pill te-partner-pill--teal">
+                <i class="fa-solid fa-hotel me-1"></i> Hotels &amp; Resorts
+              </span>
+            </div>
+            <div class="te-partner-body">
+              <h3 class="te-partner-title">Register as a Hotel Partner</h3>
+              <p class="te-partner-desc">Showcase your rooms and suites to travellers planning stays, with date-wise inventory blocks, seasonal rate overrides, and instant bookings.</p>
+              <ul class="te-partner-perks">
+                <li><i class="fa-solid fa-circle-check"></i> Room categories, photo galleries &amp; amenity highlights</li>
+                <li><i class="fa-solid fa-circle-check"></i> Date-specific pricing calendar &amp; room allocation control</li>
+                <li><i class="fa-solid fa-circle-check"></i> Verified guest reservations with zero double-booking</li>
+              </ul>
+              <div class="te-partner-actions">
+                <a routerLink="/register/hotel-partner" class="te-partner-btn te-partner-btn--primary">
+                  Register as Hotel Partner <i class="fa-solid fa-arrow-right ms-2"></i>
+                </a>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <div class="te-partner-login-bar">
+          <div class="te-partner-login-copy">
+            <i class="fa-solid fa-building-user text-primary me-2"></i>
+            <span><strong>Existing Partner?</strong> Sign in to manage your buses, schedules, hotel rooms, or check application review status.</span>
+          </div>
+          <a routerLink="/login" class="te-partner-login-btn">
+            <i class="fa-solid fa-right-to-bracket me-2"></i>Partner Login
+          </a>
+        </div>
+      </div>
+    </section>
+
     <!-- ===================== TESTIMONIALS ===================== -->
-    <section class="te-testimonials">
+    <section class="te-testimonials" id="reviews">
       <div class="te-container">
         <div class="te-section-header">
           <div class="te-section-left">
@@ -289,10 +592,10 @@ import { NewsletterService } from '../../services/newsletter.service';
             <p class="te-section-sub">Hear from travellers who have explored India with Travel Easy.</p>
           </div>
           <div class="te-testi-nav">
-            <button class="te-testi-nav-btn" (click)="prevTestimonial()">
+            <button type="button" class="te-testi-nav-btn" (click)="prevTestimonial()" aria-label="Previous testimonials">
               <i class="fa-solid fa-chevron-left"></i>
             </button>
-            <button class="te-testi-nav-btn" (click)="nextTestimonial()">
+            <button type="button" class="te-testi-nav-btn" (click)="nextTestimonial()" aria-label="Next testimonials">
               <i class="fa-solid fa-chevron-right"></i>
             </button>
           </div>
@@ -300,8 +603,11 @@ import { NewsletterService } from '../../services/newsletter.service';
 
         <div class="te-testi-grid">
           <div class="te-testi-card" *ngFor="let t of visibleTestimonials">
-            <div class="te-stars">
-              <i class="fa-solid fa-star" *ngFor="let s of [1,2,3,4,5]"></i>
+            <div class="te-stars" [attr.aria-label]="t.rating + ' out of 5 stars'">
+              <i
+                *ngFor="let s of [1,2,3,4,5]"
+                [class]="s <= t.rating ? 'fa-solid fa-star' : 'fa-regular fa-star te-star--muted'"
+              ></i>
             </div>
             <p class="te-testi-text">"{{ t.review }}"</p>
             <div class="te-testi-author">
@@ -310,15 +616,22 @@ import { NewsletterService } from '../../services/newsletter.service';
               </div>
               <div>
                 <div class="te-testi-name">{{ t.name }}</div>
-                <div class="te-testi-role">Traveller</div>
+                <div class="te-testi-role">{{ t.role }}</div>
               </div>
             </div>
           </div>
         </div>
 
         <div class="te-testi-dots">
-          <span class="te-dot" [class.te-dot--active]="testimonialPage === i"
-            *ngFor="let t of testimonials; let i = index" (click)="goToTestimonialPage(i)"></span>
+          <button
+            type="button"
+            class="te-dot"
+            [class.te-dot--active]="testimonialPage === i"
+            *ngFor="let pageIdx of testimonialPages; let i = index"
+            (click)="goToTestimonialPage(i)"
+            [attr.aria-label]="'Show testimonials page ' + (i + 1)"
+            [attr.aria-current]="testimonialPage === i ? 'true' : null"
+          ></button>
         </div>
       </div>
     </section>
@@ -336,132 +649,6 @@ import { NewsletterService } from '../../services/newsletter.service';
       color: #1e293b;
     }
 
-    /* ============ NAVBAR ============ */
-    .te-navbar {
-      position: absolute;
-      top: 0; left: 0; right: 0;
-      z-index: 100;
-      padding: 0;
-    }
-    .te-navbar-inner {
-      display: flex;
-      align-items: center;
-      gap: 0;
-      padding: 16px 32px;
-      max-width: 1200px;
-      margin: 0 auto;
-    }
-    .te-brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      text-decoration: none;
-      flex-shrink: 0;
-    }
-    .te-brand-icon {
-      width: 38px; height: 38px;
-      background: #0d5bd9;
-      border-radius: 50%;
-      display: flex; align-items: center; justify-content: center;
-      color: white;
-      font-size: 16px;
-    }
-    .te-brand-text {
-      font-size: 21px;
-      font-weight: 700;
-      color: #0f172a;
-    }
-    .te-brand-blue { color: #0d5bd9; }
-
-    .te-nav-links {
-      display: flex;
-      list-style: none;
-      margin: 0 0 0 44px;
-      padding: 0;
-      gap: 30px;
-      flex: 1;
-    }
-    .te-nav-link {
-      text-decoration: none;
-      color: #0f172a;
-      font-weight: 600;
-      font-size: 14.5px;
-      padding: 5px 0;
-      border-bottom: 2.5px solid transparent;
-      transition: color 0.2s, border-color 0.2s;
-    }
-    .te-nav-link:hover { color: #0d5bd9; }
-    .te-nav-link--active {
-      color: #0d5bd9;
-      border-bottom-color: #0d5bd9;
-    }
-
-    .te-nav-actions {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      flex-shrink: 0;
-    }
-    .te-nav-username {
-      font-size: 14px;
-      color: #0f172a;
-      font-weight: 600;
-    }
-    .te-btn {
-      display: inline-flex; align-items: center; justify-content: center;
-      padding: 8px 24px;
-      border-radius: 8px;
-      font-size: 14.5px;
-      font-weight: 600;
-      cursor: pointer;
-      text-decoration: none;
-      border: 2px solid transparent;
-      transition: all 0.2s;
-    }
-    .te-btn-white {
-      background: #ffffff;
-      color: #0d5bd9;
-      border-color: #ffffff;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-    }
-    .te-btn-white:hover {
-      background: #f8fafc;
-      color: #0a4bb5;
-    }
-    .te-btn-outline {
-      border-color: #0d5bd9;
-      color: #0d5bd9;
-      background: #ffffff;
-    }
-    .te-btn-outline:hover {
-      background: #0d5bd9;
-      color: white;
-    }
-    .te-btn-primary {
-      background: #0d5bd9;
-      color: white;
-      border-color: #0d5bd9;
-    }
-    .te-btn-primary:hover {
-      background: #0a4bb5;
-    }
-    .te-hamburger {
-      display: none;
-      flex-direction: column;
-      gap: 5px;
-      background: none;
-      border: none;
-      cursor: pointer;
-      padding: 4px;
-      margin-left: auto;
-    }
-    .te-hamburger span {
-      display: block;
-      width: 24px; height: 2px;
-      background: #1e293b;
-      border-radius: 2px;
-    }
-
     /* ============ HERO ============ */
     .te-hero {
       position: relative;
@@ -474,7 +661,8 @@ import { NewsletterService } from '../../services/newsletter.service';
       flex-direction: column;
       justify-content: space-between;
       padding: 92px 0 22px;
-      overflow: hidden;
+      overflow-x: clip;
+      overflow-y: visible;
     }
     .te-hero-overlay {
       position: absolute;
@@ -662,6 +850,159 @@ import { NewsletterService } from '../../services/newsletter.service';
       min-width: 140px;
     }
     .te-field--wide { flex: 2; min-width: 200px; }
+    .te-search-fields--hotel { gap: 12px; }
+    .te-field--hotel-city { flex: 1.5; min-width: 185px; }
+    .te-field--hotel-date { flex: 1; min-width: 138px; }
+    .te-field--popover {
+      position: relative;
+      flex: 1.05;
+      min-width: 150px;
+    }
+    .te-field--rooms {
+      flex: 0.85;
+      min-width: 122px;
+    }
+    .te-picker-trigger {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 12px;
+      border: 1.5px solid #dbe3ee;
+      border-radius: 8px;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 13.5px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    .te-picker-trigger:hover,
+    .te-picker-trigger--open {
+      border-color: #0d5bd9;
+    }
+    .te-picker-trigger--open {
+      box-shadow: 0 0 0 3px rgba(13, 91, 217, 0.1);
+    }
+    .te-picker-icon {
+      color: #334155;
+      font-size: 13.5px;
+      flex-shrink: 0;
+    }
+    .te-picker-text {
+      flex: 1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .te-picker-chevron {
+      font-size: 11px;
+      color: #64748b;
+      transition: transform 0.2s;
+      flex-shrink: 0;
+    }
+    .te-picker-chevron--open {
+      transform: rotate(180deg);
+    }
+    .te-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      z-index: 60;
+      width: 260px;
+      background: #ffffff;
+      border: 1px solid #dbe3ee;
+      border-radius: 12px;
+      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16);
+      padding: 14px 16px;
+    }
+    .te-popover--right {
+      right: 0;
+      left: auto;
+    }
+    .te-popover-header {
+      font-size: 13px;
+      font-weight: 700;
+      color: #0f172a;
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .te-stepper-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 0;
+      gap: 12px;
+    }
+    .te-stepper-row--bordered {
+      border-top: 1px solid #f1f5f9;
+    }
+    .te-stepper-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #0f172a;
+    }
+    .te-stepper-sub {
+      font-size: 11.5px;
+      color: #64748b;
+    }
+    .te-stepper-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .te-stepper-btn {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1.5px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .te-stepper-btn:hover:not(:disabled) {
+      border-color: #0d5bd9;
+      color: #0d5bd9;
+      background: #eff6ff;
+    }
+    .te-stepper-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .te-stepper-val {
+      min-width: 20px;
+      text-align: center;
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .te-popover-footer {
+      padding-top: 10px;
+      margin-top: 6px;
+      border-top: 1px solid #f1f5f9;
+      text-align: right;
+    }
+    .te-popover-done {
+      padding: 6px 16px;
+      border-radius: 999px;
+      border: none;
+      background: #0d5bd9;
+      color: #ffffff;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .te-popover-done:hover {
+      background: #0a4bb5;
+    }
     .te-field-label {
       font-size: 13px;
       font-weight: 700;
@@ -875,6 +1216,202 @@ import { NewsletterService } from '../../services/newsletter.service';
       outline-offset: 2px;
     }
 
+    /* ============ POPULAR BUS ROUTES ============ */
+    .te-routes-section {
+      background: #ffffff;
+      padding: 56px 0;
+      border-bottom: 1px solid #f1f5f9;
+    }
+    .te-routes-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 18px;
+    }
+    .te-route-card {
+      background: #f8fafc;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 18px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+      outline: none;
+    }
+    .te-route-card:hover,
+    .te-route-card:focus-visible {
+      transform: translateY(-3px);
+      background: #ffffff;
+      border-color: #93c5fd;
+      box-shadow: 0 10px 24px rgba(13, 91, 217, 0.1);
+    }
+    .te-route-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .te-route-badge {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #0d5bd9;
+      background: #eff6ff;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .te-route-fare {
+      font-size: 13px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .te-route-cities {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #0f172a;
+      flex-wrap: wrap;
+    }
+    .te-route-arrow-mid {
+      color: #0d5bd9;
+      font-size: 12px;
+    }
+    .te-route-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 12px;
+    }
+    .te-route-meta {
+      color: #64748b;
+    }
+    .te-route-cta {
+      color: #0d5bd9;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+    }
+
+    /* ============ FEATURED HOTELS ============ */
+    .te-hotels-section {
+      background: #f8fafc;
+      padding: 56px 0;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .te-hotels-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 18px;
+    }
+    .te-hotel-card {
+      background: #ffffff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 14px;
+      overflow: hidden;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.05);
+      transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+      outline: none;
+    }
+    .te-hotel-card:hover,
+    .te-hotel-card:focus-visible {
+      transform: translateY(-4px);
+      border-color: #93c5fd;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.11);
+    }
+    .te-hotel-img-wrap {
+      position: relative;
+      height: 155px;
+      overflow: hidden;
+      background: #e2e8f0;
+    }
+    .te-hotel-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.35s;
+    }
+    .te-hotel-card:hover .te-hotel-img {
+      transform: scale(1.05);
+    }
+    .te-hotel-type-badge {
+      position: absolute;
+      left: 10px;
+      top: 10px;
+      background: rgba(15, 23, 42, 0.78);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .te-hotel-rating-badge {
+      position: absolute;
+      right: 10px;
+      top: 10px;
+      background: #ffffff;
+      color: #b45309;
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 999px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+    }
+    .te-hotel-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+    .te-hotel-city {
+      font-size: 12px;
+      font-weight: 600;
+      color: #0d5bd9;
+      margin-bottom: 4px;
+    }
+    .te-hotel-name {
+      font-size: 15.5px;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 4px;
+      line-height: 1.3;
+    }
+    .te-hotel-sub {
+      font-size: 12.5px;
+      color: #64748b;
+      margin: 0 0 14px;
+      flex: 1;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .te-hotel-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      border-top: 1px solid #f1f5f9;
+      font-size: 12.5px;
+    }
+    .te-hotel-price-val {
+      font-size: 15px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .te-hotel-price-unit {
+      font-size: 12px;
+      color: #64748b;
+    }
+
     /* ============ TRAVEL MADE SIMPLER ============ */
     .te-simpler {
       padding: 64px 0;
@@ -983,13 +1520,6 @@ import { NewsletterService } from '../../services/newsletter.service';
       grid-template-columns: repeat(3, 1fr);
       gap: 20px;
     }
-    .te-testi-card {
-      background: white;
-      border-radius: 14px;
-      padding: 24px;
-      border: 1.5px solid #e2e8f0;
-      box-shadow: 0 2px 12px rgba(0,0,0,0.05);
-    }
     .te-stars {
       color: #f59e0b;
       font-size: 14px;
@@ -997,11 +1527,25 @@ import { NewsletterService } from '../../services/newsletter.service';
       display: flex;
       gap: 3px;
     }
+    .te-star--muted {
+      color: #cbd5e1;
+    }
+    .te-testi-card {
+      background: white;
+      border-radius: 14px;
+      padding: 24px;
+      border: 1.5px solid #e2e8f0;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.05);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
     .te-testi-text {
       font-size: 14px;
       color: #374151;
       line-height: 1.65;
       margin-bottom: 20px;
+      flex: 1;
     }
     .te-testi-author {
       display: flex;
@@ -1034,10 +1578,12 @@ import { NewsletterService } from '../../services/newsletter.service';
     }
     .te-dot {
       width: 10px; height: 10px;
+      padding: 0;
+      border: none;
       border-radius: 50%;
       background: #cbd5e1;
       cursor: pointer;
-      transition: background 0.2s;
+      transition: all 0.2s;
     }
     .te-dot--active {
       background: #1a56db;
@@ -1045,192 +1591,172 @@ import { NewsletterService } from '../../services/newsletter.service';
       border-radius: 5px;
     }
 
-    /* ============ FOOTER ============ */
-    .te-footer {
-      background: #f0f7ff;
-      padding: 56px 0 0;
+    /* ============ PARTNER ONBOARDING ============ */
+    .te-partners {
+      padding: 68px 0;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+      border-bottom: 1px solid #e2e8f0;
     }
-    .te-footer-grid {
+    .te-partners-grid {
       display: grid;
-      grid-template-columns: 1.4fr 1fr 1fr 1fr 1.6fr;
-      gap: 32px;
-      padding-bottom: 40px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+      margin-bottom: 24px;
     }
-    .te-footer-brand {
+    .te-partner-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 18px;
+      overflow: hidden;
       display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 10px;
+      flex-direction: column;
+      box-shadow: 0 6px 22px rgba(15, 23, 42, 0.05);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
     }
-    .te-brand-icon--sm {
-      width: 30px; height: 30px;
-      font-size: 13px;
+    .te-partner-card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 14px 32px rgba(15, 23, 42, 0.09);
     }
-    .te-brand-text-footer {
-      font-size: 17px;
-      font-weight: 700;
-      color: #0f172a;
-    }
-    .te-footer-brand-desc {
-      font-size: 13px;
-      color: #64748b;
-      margin: 0;
-      line-height: 1.5;
-    }
-    .te-footer-heading {
-      font-size: 13.5px;
-      font-weight: 700;
-      color: #0f172a;
-      margin-bottom: 14px;
-    }
-    .te-footer-links {
-      list-style: none;
-      padding: 0; margin: 0;
-      display: flex; flex-direction: column;
-      gap: 8px;
-    }
-    .te-footer-links a {
-      text-decoration: none;
-      font-size: 13.5px;
-      color: #475569;
-      transition: color 0.2s;
-    }
-    .te-footer-links a:hover { color: #1a56db; }
-    .te-social-icons {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .te-social-icon {
-      width: 36px; height: 36px;
-      border-radius: 50%;
-      background: white;
-      border: 1.5px solid #e2e8f0;
-      display: flex; align-items: center; justify-content: center;
-      color: #374151;
-      font-size: 14px;
-      text-decoration: none;
-      transition: all 0.2s;
-    }
-    .te-social-icon:hover {
-      background: #1a56db;
-      border-color: #1a56db;
-      color: white;
-    }
-    .te-footer-newsletter-sub {
-      font-size: 12.5px;
-      color: #64748b;
-      margin-bottom: 12px;
-    }
-    .te-newsletter-form {
-      display: flex;
-      gap: 8px;
-    }
-    .te-newsletter-input-wrap {
+    .te-partner-media {
       position: relative;
+      height: 196px;
+      overflow: hidden;
+      background: #e2e8f0;
+    }
+    .te-partner-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .te-partner-pill {
+      position: absolute;
+      left: 16px;
+      bottom: 14px;
+      display: inline-flex;
+      align-items: center;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: rgba(11, 30, 59, 0.88);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 700;
+      backdrop-filter: blur(4px);
+    }
+    .te-partner-pill--teal {
+      background: rgba(15, 118, 110, 0.9);
+    }
+    .te-partner-body {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
       flex: 1;
     }
-    .te-newsletter-icon {
-      position: absolute;
-      left: 10px; top: 50%;
-      transform: translateY(-50%);
-      color: #94a3b8;
-      font-size: 13px;
-      pointer-events: none;
+    .te-partner-title {
+      font-size: 20px;
+      font-weight: 800;
+      color: #0f172a;
+      margin: 0 0 8px;
     }
-    .te-newsletter-input {
-      width: 100%;
-      padding: 9px 10px 9px 32px;
-      border: 1.5px solid #e2e8f0;
-      border-radius: 8px;
-      font-size: 13px;
-      background: white;
-      outline: none;
+    .te-partner-desc {
+      font-size: 14px;
+      color: #475569;
+      line-height: 1.55;
+      margin: 0 0 16px;
     }
-    .te-newsletter-input:focus { border-color: #1a56db; }
-    .te-newsletter-input--error { border-color: #ef4444 !important; }
-    .te-newsletter-btn {
-      padding: 9px 16px;
-      background: #1a56db;
-      color: white;
-      border: none;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background 0.2s;
+    .te-partner-perks {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+    }
+    .te-partner-perks li {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 13.5px;
+      color: #334155;
+    }
+    .te-partner-perks i {
+      color: #16a34a;
+      font-size: 14px;
+    }
+    .te-partner-actions {
+      display: flex;
+      align-items: center;
+    }
+    .te-partner-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      padding: 11px 22px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+      transition: background 0.2s ease, transform 0.15s ease;
     }
-    .te-newsletter-btn:hover:not(:disabled) { background: #1648c0; }
-    .te-newsletter-btn:disabled { opacity: 0.7; cursor: not-allowed; }
-
-    .te-newsletter-feedback {
-      margin-top: 10px;
-      font-size: 12.5px;
-      padding: 7px 10px;
-      border-radius: 6px;
+    .te-partner-btn--primary {
+      background: #1a56db;
+      color: #ffffff;
+    }
+    .te-partner-btn--primary:hover {
+      background: #1648c0;
+      transform: translateY(-1px);
+    }
+    .te-partner-login-bar {
+      background: #ffffff;
+      border: 1px solid #dbeafe;
+      border-radius: 14px;
+      padding: 16px 22px;
       display: flex;
       align-items: center;
-      gap: 7px;
-      line-height: 1.35;
-      word-break: break-word;
-    }
-    .te-newsletter-feedback--success {
-      background: #ecfdf5;
-      color: #065f46;
-      border: 1px solid #a7f3d0;
-    }
-    .te-newsletter-feedback--info {
-      background: #eff6ff;
-      color: #1e40af;
-      border: 1px solid #bfdbfe;
-    }
-    .te-newsletter-feedback--error {
-      background: #fef2f2;
-      color: #991b1b;
-      border: 1px solid #fecaca;
-    }
-    .te-footer-bottom {
-      border-top: 1px solid #e2e8f0;
-      padding: 18px 0;
-      display: flex;
       justify-content: space-between;
-      align-items: center;
-      font-size: 13px;
-      color: #64748b;
+      gap: 16px;
+      flex-wrap: wrap;
     }
-    .te-heart { color: #ef4444; }
+    .te-partner-login-copy {
+      display: flex;
+      align-items: center;
+      font-size: 14px;
+      color: #334155;
+    }
+    .te-partner-login-btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 9px 20px;
+      border-radius: 999px;
+      border: 1.5px solid #1a56db;
+      color: #1a56db;
+      font-weight: 700;
+      font-size: 13.5px;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: all 0.2s ease;
+    }
+    .te-partner-login-btn:hover {
+      background: #1a56db;
+      color: #ffffff;
+    }
 
     /* ============ RESPONSIVE ============ */
     @media (max-width: 1100px) {
       .te-dest-grid { grid-template-columns: repeat(3, 1fr); }
-      .te-footer-grid { grid-template-columns: 1fr 1fr; }
+      .te-routes-grid,
+      .te-hotels-grid { grid-template-columns: repeat(2, 1fr); }
     }
     @media (max-width: 900px) {
       .te-simpler-grid { grid-template-columns: 1fr; gap: 36px; }
       .te-simpler-right { order: -1; }
       .te-simpler-img { height: 280px; }
+      .te-partners-grid { grid-template-columns: 1fr; }
       .te-testi-grid { grid-template-columns: 1fr 1fr; }
     }
     @media (max-width: 768px) {
-      .te-navbar-inner { padding: 12px 20px; }
-      .te-nav-links { display: none; }
-      .te-hamburger { display: flex; }
-      .te-nav-actions { display: none; }
-      .te-nav-links.te-nav-open {
-        display: flex;
-        flex-direction: column;
-        position: absolute;
-        top: 60px; left: 0; right: 0;
-        background: white;
-        padding: 16px 20px;
-        border-bottom: 1px solid #e2e8f0;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-        z-index: 200;
-      }
       .te-hero { height: auto; min-height: auto; padding: 76px 0 24px; }
       .te-hero-content { flex-direction: column; align-items: flex-start; padding: 16px 20px 24px; }
       .te-hero-right { display: none; }
@@ -1240,11 +1766,12 @@ import { NewsletterService } from '../../services/newsletter.service';
       .te-search-fields { flex-direction: column; }
       .te-swap-btn { display: flex; align-self: center; margin: 2px 0; transform: rotate(90deg); }
       .te-field { min-width: 100%; }
+      .te-popover, .te-popover--right { width: 100%; left: 0; right: auto; }
       .te-search-btn { width: 100%; justify-content: center; }
       .te-dest-grid { grid-template-columns: repeat(2, 1fr); }
+      .te-routes-grid,
+      .te-hotels-grid { grid-template-columns: 1fr; }
       .te-testi-grid { grid-template-columns: 1fr; }
-      .te-footer-grid { grid-template-columns: 1fr; gap: 24px; }
-      .te-footer-bottom { flex-direction: column; gap: 8px; text-align: center; }
       .te-container { padding: 0 16px; }
       .te-section-header { flex-direction: column; align-items: flex-start; gap: 12px; }
     }
@@ -1254,7 +1781,7 @@ import { NewsletterService } from '../../services/newsletter.service';
     }
   `]
 })
-export class HomeComponent {
+export class HomeComponent implements OnInit {
   searchTab: 'bus' | 'hotel' = 'bus';
   busFrom = '';
   busTo = '';
@@ -1262,15 +1789,16 @@ export class HomeComponent {
   hotelCity = '';
   hotelCheckIn = '';
   hotelCheckOut = '';
-  newsletterEmail = '';
-  newsletterLoading = false;
-  newsletterFeedback: { type: 'success' | 'info' | 'error'; message: string } | null = null;
+  hotelAdults = 2;
+  hotelChildren = 0;
+  hotelRooms = 1;
+  isGuestsOpen = false;
+  isRoomsOpen = false;
   testimonialPage = 0;
-  mobileMenuOpen = false;
 
   currentUser: User | null = null;
 
-  popularCities: string[] = [
+  private readonly defaultPopularCities: string[] = [
     'Bengaluru',
     'Hyderabad',
     'Vijayawada',
@@ -1280,6 +1808,69 @@ export class HomeComponent {
     'Munnar',
     'Varanasi'
   ];
+
+  popularCities: string[] = [...this.defaultPopularCities];
+
+  private readonly fallbackBusRoutes: PopularBusRouteItem[] = [
+    { origin: 'Bengaluru', destination: 'Hyderabad', scheduleCount: 0, minFare: null },
+    { origin: 'Vijayawada', destination: 'Hyderabad', scheduleCount: 0, minFare: null },
+    { origin: 'Hyderabad', destination: 'Bengaluru', scheduleCount: 0, minFare: null },
+    { origin: 'Bengaluru', destination: 'Chennai', scheduleCount: 0, minFare: null }
+  ];
+
+  popularBusRoutes: PopularBusRouteItem[] = [...this.fallbackBusRoutes];
+
+  private readonly fallbackFeaturedHotels: FeaturedHotelCard[] = [
+    {
+      id: 0,
+      name: 'Luxury Stays in Hyderabad',
+      city: 'Hyderabad',
+      propertyType: 'Hotel',
+      starRating: 5,
+      minPrice: null,
+      imageUrl: 'assets/images/gsr_premier.jpg',
+      subtitle: 'Business suites, heritage stays & city-center hotels'
+    },
+    {
+      id: 0,
+      name: 'Premier Hotels in Vijayawada',
+      city: 'Vijayawada',
+      propertyType: 'Hotel',
+      starRating: 4,
+      minPrice: null,
+      imageUrl: 'assets/images/5-starHotel.jpg',
+      subtitle: 'Comfortable stays near transit hubs and riverside dining'
+    },
+    {
+      id: 0,
+      name: 'Garden City Stays in Bengaluru',
+      city: 'Bengaluru',
+      propertyType: 'Resort',
+      starRating: 5,
+      minPrice: null,
+      imageUrl: 'assets/images/superior_rooms.jpg',
+      subtitle: 'Modern boutique properties & executive suites'
+    },
+    {
+      id: 0,
+      name: 'Coastal Retreats in Goa',
+      city: 'Goa',
+      propertyType: 'Resort',
+      starRating: 5,
+      minPrice: null,
+      imageUrl: 'assets/images/executive_suites.jpg',
+      subtitle: 'Beachside resorts and relaxing holiday getaways'
+    }
+  ];
+
+  featuredHotels: FeaturedHotelCard[] = [...this.fallbackFeaturedHotels];
+
+  platformStats = {
+    travellers: '10,000+',
+    busOperators: '500+',
+    hotels: '2,000+',
+    destinations: '1,000+'
+  };
 
   busErrorMessage = '';
   hotelErrorMessage = '';
@@ -1304,8 +1895,21 @@ export class HomeComponent {
     return `${year}-${month}-${day}`;
   }
 
+  private parseISODate(isoStr: string): Date {
+    const parts = (isoStr || '').split('-');
+    if (parts.length === 3) {
+      const year = parseInt(parts[0], 10);
+      const month = parseInt(parts[1], 10);
+      const day = parseInt(parts[2], 10);
+      if (!isNaN(year) && !isNaN(month) && !isNaN(day)) {
+        return new Date(year, month - 1, day, 12, 0, 0);
+      }
+    }
+    return new Date();
+  }
+
   getTomorrowDate(baseDateStr?: string): string {
-    const d = baseDateStr ? new Date(baseDateStr) : new Date();
+    const d = baseDateStr ? this.parseISODate(baseDateStr) : new Date();
     d.setDate(d.getDate() + 1);
     const year = d.getFullYear();
     const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -1313,10 +1917,76 @@ export class HomeComponent {
     return `${year}-${month}-${day}`;
   }
 
+  get guestsSummary(): string {
+    const adultLabel = this.hotelAdults === 1 ? '1 Adult' : `${this.hotelAdults} Adults`;
+    if (this.hotelChildren === 0) {
+      return adultLabel;
+    }
+    const childLabel = this.hotelChildren === 1 ? '1 Child' : `${this.hotelChildren} Children`;
+    return `${adultLabel}, ${childLabel}`;
+  }
+
+  get roomsSummary(): string {
+    return this.hotelRooms === 1 ? '1 Room' : `${this.hotelRooms} Rooms`;
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent) {
+    const target = event.target as HTMLElement | null;
+    if (!target || !target.closest('.te-field--popover')) {
+      this.isGuestsOpen = false;
+      this.isRoomsOpen = false;
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey() {
+    this.isGuestsOpen = false;
+    this.isRoomsOpen = false;
+  }
+
+  toggleGuestsPopover(event: Event) {
+    event.stopPropagation();
+    this.isRoomsOpen = false;
+    this.isGuestsOpen = !this.isGuestsOpen;
+  }
+
+  toggleRoomsPopover(event: Event) {
+    event.stopPropagation();
+    this.isGuestsOpen = false;
+    this.isRoomsOpen = !this.isRoomsOpen;
+  }
+
+  incrementAdults() {
+    if (this.hotelAdults < 16) this.hotelAdults++;
+  }
+
+  decrementAdults() {
+    if (this.hotelAdults > 1) this.hotelAdults--;
+  }
+
+  incrementChildren() {
+    if (this.hotelChildren < 10) this.hotelChildren++;
+  }
+
+  decrementChildren() {
+    if (this.hotelChildren > 0) this.hotelChildren--;
+  }
+
+  incrementRooms() {
+    if (this.hotelRooms < 10) this.hotelRooms++;
+  }
+
+  decrementRooms() {
+    if (this.hotelRooms > 1) this.hotelRooms--;
+  }
+
   setTab(tab: 'bus' | 'hotel') {
     this.searchTab = tab;
     this.busErrorMessage = '';
     this.hotelErrorMessage = '';
+    this.isGuestsOpen = false;
+    this.isRoomsOpen = false;
   }
 
   clearBusError(field: 'from' | 'to' | 'date') {
@@ -1342,32 +2012,67 @@ export class HomeComponent {
 
   destinations: Destination[] = getHomeFeaturedDestinations();
 
-  testimonials = [
+  private readonly curatedTestimonials: TestimonialCard[] = [
     {
       name: 'Arjun Mehta',
       review: 'Booking was super easy and the service was excellent. Had a wonderful trip to Goa!',
-      rating: 5
+      rating: 5,
+      role: 'Verified Bus Traveller'
     },
     {
       name: 'Sneha Iyer',
       review: 'Great hotel options and seamless booking experience. Highly recommended!',
-      rating: 5
+      rating: 5,
+      role: 'Verified Hotel Guest'
     },
     {
       name: 'Rohit Verma',
       review: 'Reliable service, competitive prices and amazing support throughout the journey.',
-      rating: 5
+      rating: 5,
+      role: 'Verified Bus Traveller'
     },
+    {
+      name: 'Priya Nair',
+      review: 'Picking our seats with boarding point timings made our overnight trip to Munnar stress-free.',
+      rating: 5,
+      role: 'Verified Bus Traveller'
+    },
+    {
+      name: 'Karthik Reddy',
+      review: 'Instant room confirmation and transparent pricing with zero last-minute surprises in Hyderabad.',
+      rating: 4,
+      role: 'Verified Hotel Guest'
+    },
+    {
+      name: 'Meera Krishnan',
+      review: 'Booked both our intercity coach and Ooty stay in minutes. Smooth experience end to end!',
+      rating: 5,
+      role: 'Verified Traveller'
+    }
   ];
 
-  get visibleTestimonials() {
-    return this.testimonials;
+  readonly testimonialPageSize = 3;
+  testimonials: TestimonialCard[] = [...this.curatedTestimonials];
+
+  get totalTestimonialPages(): number {
+    return Math.max(1, Math.ceil(this.testimonials.length / this.testimonialPageSize));
+  }
+
+  get testimonialPages(): number[] {
+    return Array.from({ length: this.totalTestimonialPages }, (_, i) => i);
+  }
+
+  get visibleTestimonials(): TestimonialCard[] {
+    const start = this.testimonialPage * this.testimonialPageSize;
+    return this.testimonials.slice(start, start + this.testimonialPageSize);
   }
 
   constructor(
     private router: Router,
     private authService: AuthService,
-    private newsletterService: NewsletterService
+    private reviewService: ReviewService,
+    private busService: BusService,
+    private hotelService: HotelService
   ) {
     this.busDate = this.getTodayDate();
     this.hotelCheckIn = this.getTodayDate();
@@ -1378,16 +2083,182 @@ export class HomeComponent {
     });
   }
 
-  toggleMobileMenu() {
-    this.mobileMenuOpen = !this.mobileMenuOpen;
-    const links = document.getElementById('teNavLinks');
-    if (links) {
-      if (this.mobileMenuOpen) {
-        links.classList.add('te-nav-open');
-      } else {
-        links.classList.remove('te-nav-open');
+  ngOnInit() {
+    this.loadFeaturedTestimonials();
+    this.loadPublicDiscoveryAndStats();
+  }
+
+  private formatStatCount(count: number): string {
+    return `${count.toLocaleString('en-IN')}+`;
+  }
+
+  private mergeCityLists(...lists: Array<string[] | undefined>): string[] {
+    const map = new Map<string, string>();
+    for (const list of lists) {
+      for (const raw of list || []) {
+        const trimmed = (raw || '').trim();
+        if (trimmed && !map.has(trimmed.toLowerCase())) {
+          map.set(trimmed.toLowerCase(), trimmed);
+        }
       }
     }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }
+
+  private loadPublicDiscoveryAndStats() {
+    forkJoin({
+      bus: this.busService.getPublicDiscovery(),
+      hotel: this.hotelService.getPublicSummary(),
+      users: this.authService.getPublicUserStats()
+    }).subscribe(({ bus, hotel, users }) => {
+      const mergedCities = this.mergeCityLists(
+        this.defaultPopularCities,
+        bus?.cities,
+        hotel?.cities
+      );
+      if (mergedCities.length > 0) {
+        this.popularCities = mergedCities;
+      }
+
+      if (Array.isArray(bus?.popularRoutes) && bus.popularRoutes.length > 0) {
+        this.popularBusRoutes = bus.popularRoutes.slice(0, 4);
+      }
+
+      if (Array.isArray(hotel?.featuredHotels) && hotel.featuredHotels.length > 0) {
+        this.featuredHotels = hotel.featuredHotels.slice(0, 4).map((h: HotelPublicDto) => ({
+          id: h.id,
+          name: h.name,
+          city: h.city,
+          propertyType: this.formatPropertyTypeLabel(h.propertyType),
+          starRating: h.starRating || 4,
+          minPrice: h.minPrice ?? null,
+          imageUrl: resolveImageUrl(h.imageUrl, DEFAULT_HOTEL_PLACEHOLDER),
+          subtitle: h.address ? `${h.address}${h.amenities ? ' · ' + h.amenities : ''}` : (h.amenities || 'Verified Travel Easy stay')
+        }));
+      }
+
+      if (users) {
+        if (users.travellers > 0) {
+          this.platformStats.travellers = this.formatStatCount(users.travellers);
+        }
+        if (users.busOperators > 0) {
+          this.platformStats.busOperators = this.formatStatCount(users.busOperators);
+        }
+      }
+      if (hotel && hotel.totalActiveHotels > 0) {
+        this.platformStats.hotels = this.formatStatCount(hotel.totalActiveHotels);
+      }
+      if (mergedCities.length > 0 && (bus?.cities?.length > 0 || hotel?.cities?.length > 0)) {
+        this.platformStats.destinations = this.formatStatCount(mergedCities.length);
+      }
+    });
+  }
+
+  private formatPropertyTypeLabel(raw?: string): string {
+    const upper = (raw || '').trim().toUpperCase();
+    if (upper === 'RESORT') return 'Resort';
+    if (upper === 'GUEST_HOUSE' || upper === 'GUESTHOUSE') return 'Guest House';
+    if (upper.includes('APARTMENT')) return 'Apartment';
+    return 'Hotel';
+  }
+
+  openPopularRoute(route: PopularBusRouteItem) {
+    const date = route.nextTravelDate && route.nextTravelDate >= this.minDate
+      ? route.nextTravelDate
+      : (this.busDate || this.minDate);
+    this.router.navigate(['/customer/buses'], {
+      queryParams: {
+        from: route.origin,
+        to: route.destination,
+        date
+      }
+    });
+  }
+
+  openFeaturedHotel(hotel: FeaturedHotelCard) {
+    const checkIn = this.hotelCheckIn || this.minDate;
+    const checkOut = this.hotelCheckOut && this.hotelCheckOut > checkIn
+      ? this.hotelCheckOut
+      : this.getTomorrowDate(checkIn);
+
+    if (hotel.id > 0) {
+      this.router.navigate(['/customer/hotels', hotel.id], {
+        queryParams: {
+          city: hotel.city,
+          checkIn,
+          checkOut,
+          rooms: this.hotelRooms,
+          adults: this.hotelAdults,
+          children: this.hotelChildren
+        }
+      });
+      return;
+    }
+
+    this.router.navigate(['/customer/hotels'], {
+      queryParams: {
+        city: hotel.city,
+        checkIn,
+        checkOut,
+        rooms: this.hotelRooms,
+        adults: this.hotelAdults,
+        children: this.hotelChildren
+      }
+    });
+  }
+
+  onHotelImageError(event: Event) {
+    const img = event.target as HTMLImageElement | null;
+    if (img && img.src !== DEFAULT_HOTEL_PLACEHOLDER) {
+      img.src = DEFAULT_HOTEL_PLACEHOLDER;
+    }
+  }
+
+  private loadFeaturedTestimonials() {
+    this.reviewService.getFeaturedReviews(9).subscribe(items => {
+      if (!Array.isArray(items) || items.length === 0) {
+        this.testimonials = [...this.curatedTestimonials];
+        this.testimonialPage = 0;
+        return;
+      }
+
+      const liveCards: TestimonialCard[] = items
+        .filter((item: FeaturedReviewItem) => !!item && !!item.comment && item.comment.trim().length > 0)
+        .map((item: FeaturedReviewItem) => {
+          const rawRating = Number(item.rating);
+          const rating = Number.isFinite(rawRating) ? Math.max(1, Math.min(5, Math.round(rawRating))) : 5;
+          const serviceType = (item.serviceType || '').toUpperCase();
+          const role = serviceType === 'BUS'
+            ? 'Verified Bus Traveller'
+            : (serviceType === 'HOTEL' ? 'Verified Hotel Guest' : 'Verified Traveller');
+          return {
+            name: (item.customerName || '').trim() || 'TravelEasy Traveller',
+            review: item.comment.trim(),
+            rating,
+            role
+          };
+        });
+
+      if (liveCards.length >= 6) {
+        this.testimonials = liveCards.slice(0, 9);
+      } else {
+        const merged = [...liveCards];
+        for (const fallback of this.curatedTestimonials) {
+          if (merged.length >= 6) break;
+          const duplicate = merged.some(
+            m => m.review.toLowerCase() === fallback.review.toLowerCase()
+          );
+          if (!duplicate) {
+            merged.push(fallback);
+          }
+        }
+        this.testimonials = merged;
+      }
+
+      if (this.testimonialPage >= this.totalTestimonialPages) {
+        this.testimonialPage = 0;
+      }
+    });
   }
 
   swapCities() {
@@ -1436,9 +2307,8 @@ export class HomeComponent {
     if (this.isSearchingBus) return;
     this.isSearchingBus = true;
 
-    this.router.navigate(['/customer'], {
+    this.router.navigate(['/customer/buses'], {
       queryParams: {
-        tab: 'bus',
         from: from,
         to: to,
         date: date
@@ -1482,15 +2352,28 @@ export class HomeComponent {
       return;
     }
 
+    if (this.hotelAdults < 1) {
+      this.hotelErrorMessage = 'At least 1 adult is required.';
+      return;
+    }
+    if (this.hotelRooms < 1) {
+      this.hotelErrorMessage = 'At least 1 room is required.';
+      return;
+    }
+
     if (this.isSearchingHotel) return;
     this.isSearchingHotel = true;
+    this.isGuestsOpen = false;
+    this.isRoomsOpen = false;
 
-    this.router.navigate(['/customer'], {
+    this.router.navigate(['/customer/hotels'], {
       queryParams: {
-        tab: 'hotel',
         city: city,
         checkIn: checkIn,
-        checkOut: checkOut
+        checkOut: checkOut,
+        rooms: this.hotelRooms,
+        adults: this.hotelAdults,
+        children: this.hotelChildren
       }
     }).finally(() => {
       this.isSearchingHotel = false;
@@ -1502,104 +2385,18 @@ export class HomeComponent {
   }
 
   prevTestimonial() {
-    this.testimonialPage = Math.max(0, this.testimonialPage - 1);
+    const total = this.totalTestimonialPages;
+    this.testimonialPage = (this.testimonialPage - 1 + total) % total;
   }
 
   nextTestimonial() {
-    this.testimonialPage = Math.min(this.testimonials.length - 1, this.testimonialPage + 1);
+    const total = this.totalTestimonialPages;
+    this.testimonialPage = (this.testimonialPage + 1) % total;
   }
 
   goToTestimonialPage(index: number) {
-    this.testimonialPage = index;
-  }
-
-  logout() {
-    this.authService.logout();
-    this.router.navigate(['/login']);
-  }
-
-  onNewsletterInput() {
-    if (this.newsletterFeedback?.type === 'error') {
-      this.newsletterFeedback = null;
+    if (index >= 0 && index < this.totalTestimonialPages) {
+      this.testimonialPage = index;
     }
-  }
-
-  subscribeNewsletter() {
-    if (this.newsletterLoading) return;
-
-    const email = this.newsletterEmail ? this.newsletterEmail.trim() : '';
-
-    if (!email) {
-      this.newsletterFeedback = {
-        type: 'error',
-        message: 'Please enter a valid email address.'
-      };
-      return;
-    }
-
-    const emailRegex = /^[a-zA-Z0-9_+&*-]+(?:\.[a-zA-Z0-9_+&*-]+)*@(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,7}$/;
-    if (!emailRegex.test(email) || email.length > 150) {
-      this.newsletterFeedback = {
-        type: 'error',
-        message: 'Please enter a valid email address.'
-      };
-      return;
-    }
-
-    this.newsletterLoading = true;
-    this.newsletterFeedback = null;
-
-    this.newsletterService.subscribe(email.toLowerCase()).subscribe({
-      next: (res) => {
-        this.newsletterLoading = false;
-        if (res.status === 'SUCCESS') {
-          this.newsletterFeedback = {
-            type: 'success',
-            message: res.message || "You're subscribed to Travel Easy updates!"
-          };
-          this.newsletterEmail = '';
-        } else if (res.status === 'ALREADY_SUBSCRIBED') {
-          this.newsletterFeedback = {
-            type: 'info',
-            message: res.message || 'This email is already subscribed.'
-          };
-        } else {
-          this.newsletterFeedback = {
-            type: 'info',
-            message: res.message || 'Subscription processed.'
-          };
-        }
-      },
-      error: (err) => {
-        this.newsletterLoading = false;
-        const errObj = err.error;
-        if (err.status === 400) {
-          const msg = (typeof errObj === 'object' && errObj?.message)
-            ? errObj.message
-            : 'Please enter a valid email address.';
-          this.newsletterFeedback = {
-            type: 'error',
-            message: msg
-          };
-        } else if (err.status === 409 || (errObj && errObj.status === 'ALREADY_SUBSCRIBED')) {
-          this.newsletterFeedback = {
-            type: 'info',
-            message: (typeof errObj === 'object' && errObj?.message)
-              ? errObj.message
-              : 'This email is already subscribed.'
-          };
-        } else if (err.status === 0) {
-          this.newsletterFeedback = {
-            type: 'error',
-            message: "We couldn't complete your subscription. Please check your connection and try again."
-          };
-        } else {
-          this.newsletterFeedback = {
-            type: 'error',
-            message: "We couldn't complete your subscription. Please try again."
-          };
-        }
-      }
-    });
   }
 }

@@ -1,7 +1,14 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, of } from 'rxjs';
+import { catchError, timeout } from 'rxjs/operators';
 import { HotelPublicDto, HotelDetailsResponseDto } from '../models/hotel.model';
+
+export interface PublicHotelSummaryResponse {
+  cities: string[];
+  totalActiveHotels: number;
+  featuredHotels: HotelPublicDto[];
+}
 
 @Injectable({
   providedIn: 'root'
@@ -169,6 +176,17 @@ export class HotelService {
     if (endDate) params.push(`endDate=${encodeURIComponent(endDate)}`);
     if (params.length > 0) url += `?${params.join('&')}`;
     return this.http.get<HotelInventorySummary>(url);
+  }
+
+  getPublicSummary(): Observable<PublicHotelSummaryResponse> {
+    return this.http.get<PublicHotelSummaryResponse>(`${this.apiUrl}/public/summary`).pipe(
+      timeout(4000),
+      catchError(() => of({
+        cities: [],
+        totalActiveHotels: 0,
+        featuredHotels: []
+      }))
+    );
   }
 
   // --- WP-05: PROPERTY REGISTRATION WIZARD (STEP 1) ---

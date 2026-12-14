@@ -9,6 +9,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -339,5 +341,44 @@ public class ReviewControllerSecurityTest {
         mockMvc.perform(get("/api/reviews/service/bus/10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].serviceId").value(10));
+    }
+
+    @Test
+    @DisplayName("GET /api/reviews/public/featured - Public endpoint returns sanitized featured reviews")
+    void getFeaturedReviews_Public_ReturnsSanitizedDtos() throws Exception {
+        Review r = Review.builder()
+                .id(7L)
+                .bookingRef("BK-SECRET-1")
+                .customerId(99L)
+                .customerName("  Ananya Rao  ")
+                .serviceType("HOTEL")
+                .serviceId(5L)
+                .rating(5)
+                .comment("Spotless rooms and smooth check-in.")
+                .build();
+        when(reviewRepository.findFeaturedReviews(eq(4), any(Pageable.class))).thenReturn(List.of(r));
+
+        mockMvc.perform(get("/api/reviews/public/featured?limit=9"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(7))
+                .andExpect(jsonPath("$[0].customerName").value("Ananya Rao"))
+                .andExpect(jsonPath("$[0].serviceType").value("HOTEL"))
+                .andExpect(jsonPath("$[0].rating").value(5))
+                .andExpect(jsonPath("$[0].comment").value("Spotless rooms and smooth check-in."))
+                .andExpect(jsonPath("$[0].bookingRef").doesNotExist())
+                .andExpect(jsonPath("$[0].customerId").doesNotExist());
+
+        verify(reviewRepository).findFeaturedReviews(4, PageRequest.of(0, 9));
+    }
+
+    @Test
+    @DisplayName("GET /api/reviews/public/featured - Bounds excessive or invalid limit parameter")
+    void getFeaturedReviews_BoundsLimit() throws Exception {
+        when(reviewRepository.findFeaturedReviews(eq(4), any(Pageable.class))).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/reviews/public/featured?limit=200"))
+                .andExpect(status().isOk());
+
+        verify(reviewRepository).findFeaturedReviews(4, PageRequest.of(0, 20));
     }
 }

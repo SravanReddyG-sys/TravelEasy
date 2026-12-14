@@ -572,7 +572,7 @@ export interface PassengerInfo {
             <button class="btn btn-primary w-100 py-2 fw-semibold btn-continue-booking d-flex align-items-center justify-content-center gap-2 mb-2"
                     [disabled]="!canProceedToPassengerDetails"
                     (click)="onContinueToPassengerDetails()">
-              <span>Continue to Passenger Details</span>
+              <span>{{ currentUser ? 'Continue to Passenger Details' : 'Login / Sign Up to Continue' }}</span>
               <i class="fa-solid fa-arrow-right small"></i>
             </button>
 
@@ -1275,6 +1275,64 @@ export interface PassengerInfo {
 
         </ng-container>
 
+      </div>
+
+      <!-- Guest Login / Traveller Registration Modal (before Passenger Details) -->
+      <div *ngIf="showGuestAuthModal" class="modal fade show d-block bg-dark bg-opacity-50" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="guestBusAuthTitle">
+        <div class="modal-dialog modal-dialog-centered">
+          <div class="modal-content rounded-4 border-0 shadow-lg overflow-hidden">
+            <div class="modal-header border-bottom bg-light py-3 px-4">
+              <div class="d-flex align-items-center gap-2">
+                <span class="d-inline-flex align-items-center justify-content-center rounded-circle bg-primary text-white" style="width: 34px; height: 34px;">
+                  <i class="fa-solid fa-user-check"></i>
+                </span>
+                <h5 id="guestBusAuthTitle" class="modal-title fw-bold text-navy mb-0">Sign in to Continue Your Booking</h5>
+              </div>
+              <button type="button" class="btn-close" aria-label="Close" (click)="showGuestAuthModal = false"></button>
+            </div>
+
+            <div class="modal-body p-4">
+              <p class="text-secondary small mb-3">
+                Log in or create a Traveller account to enter passenger details. Your selected seats, boarding &amp; dropping points, and fare will be waiting for you when you return.
+              </p>
+
+              <div class="rounded-3 border bg-light p-3 mb-4 small">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <span class="fw-bold text-navy">{{ displayOrigin }} <i class="fa-solid fa-arrow-right mx-1 text-primary"></i> {{ displayDestination }}</span>
+                  <span class="badge bg-primary-subtle text-primary">{{ departureDateFormatted }}</span>
+                </div>
+                <div class="d-flex justify-content-between text-secondary mb-1">
+                  <span>Selected Seats:</span>
+                  <span class="fw-semibold text-navy">{{ selectedSeats.join(', ') }}</span>
+                </div>
+                <div class="d-flex justify-content-between text-secondary mb-1">
+                  <span>Boarding / Dropping:</span>
+                  <span class="fw-semibold text-navy text-end">{{ selectedBoardingPoint }} → {{ selectedDroppingPoint }}</span>
+                </div>
+                <div class="border-top pt-2 mt-2 d-flex justify-content-between align-items-center">
+                  <span class="fw-semibold text-navy">Total Fare (incl. taxes)</span>
+                  <span class="fw-bold text-primary fs-6">₹ {{ calculatedTotalAmount | number:'1.0-0' }}</span>
+                </div>
+              </div>
+
+              <div class="d-grid gap-2">
+                <button type="button" class="btn btn-primary py-2 rounded-pill fw-semibold" (click)="onGuestAuthAction('login')">
+                  <i class="fa-solid fa-right-to-bracket me-2"></i>Login to Continue
+                </button>
+                <button type="button" class="btn btn-outline-primary py-2 rounded-pill fw-semibold" (click)="onGuestAuthAction('register')">
+                  <i class="fa-solid fa-user-plus me-2"></i>Register as Traveller
+                </button>
+              </div>
+            </div>
+
+            <div class="modal-footer border-top bg-light py-2 px-4 justify-content-between">
+              <small class="text-muted"><i class="fa-solid fa-shield-halved me-1 text-primary"></i>Resumes directly at Passenger Details</small>
+              <button type="button" class="btn btn-link btn-sm text-secondary text-decoration-none" (click)="showGuestAuthModal = false">
+                Stay on Seat Selection
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Terms & Conditions Modal -->
@@ -2590,6 +2648,9 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
   @Input() selectedBoardingPoint = '';
   @Input() selectedDroppingPoint = '';
   @Input() currentUser: any = null;
+  @Input() resumeStage: 1 | 2 | null = null;
+  @Input() resumeFromOrder: number | null = null;
+  @Input() resumeToOrder: number | null = null;
 
   @Output() backToResults = new EventEmitter<void>();
   @Output() seatToggled = new EventEmitter<string>();
@@ -2600,6 +2661,14 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
   @Output() proceedToPayment = new EventEmitter<any>();
   @Output() bookingConfirmed = new EventEmitter<any>();
   @Output() viewMyBookings = new EventEmitter<void>();
+  @Output() guestAuthRequested = new EventEmitter<{
+    mode: 'login' | 'register';
+    fromOrder: number | null;
+    toOrder: number | null;
+    boardingPoint: string;
+    droppingPoint: string;
+  }>();
+  @Output() resumeHandled = new EventEmitter<void>();
 
   currentStage = 1; // 1: Select Seats, 2: Passenger Details, 3: Payment
   legendExpanded = true;
@@ -2623,6 +2692,8 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
   confirmedTransactionRef = '';
   showTermsModal = false;
   showPrivacyModal = false;
+  showGuestAuthModal = false;
+  private resumeApplied = false;
 
   constructor(
     private bookingService: BookingService,
@@ -2642,10 +2713,18 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
       this.syncPassengers();
     }
     if (changes['schedule']) {
+      this.resumeApplied = false;
       this.loadRouteStopsAndLayout();
+    }
+    if (changes['layout']) {
+      this.tryApplyResumeStage();
     }
     if (changes['currentUser']) {
       this.initContactDefaults();
+      if (this.currentUser) {
+        this.syncPassengers();
+        this.tryApplyResumeStage();
+      }
     }
   }
 
@@ -2658,23 +2737,36 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
           let fromStop: ScheduleStop | undefined;
           let toStop: ScheduleStop | undefined;
 
-          if (this.origin) {
+          if (this.resumeFromOrder !== null && this.resumeToOrder !== null) {
+            fromStop = stops.find(s => s.stopOrder === this.resumeFromOrder);
+            toStop = stops.find(s => s.stopOrder === this.resumeToOrder);
+          }
+
+          if ((!fromStop || !toStop || fromStop.stopOrder >= toStop.stopOrder) && this.origin) {
             fromStop = stops.find(s => s.stopName.toLowerCase().includes(this.origin.trim().toLowerCase()));
           }
-          if (this.destination) {
+          if ((!fromStop || !toStop || fromStop.stopOrder >= toStop.stopOrder) && this.destination) {
             toStop = stops.find(s => s.stopName.toLowerCase().includes(this.destination.trim().toLowerCase()));
           }
 
           if (fromStop && toStop && fromStop.stopOrder < toStop.stopOrder) {
             this.selectedFromOrder = fromStop.stopOrder;
             this.selectedToOrder = toStop.stopOrder;
-            this.selectedBoardingPoint = fromStop.stopName;
-            this.selectedDroppingPoint = toStop.stopName;
+            if (!this.selectedBoardingPoint || this.resumeFromOrder === null) {
+              this.selectedBoardingPoint = fromStop.stopName;
+            }
+            if (!this.selectedDroppingPoint || this.resumeToOrder === null) {
+              this.selectedDroppingPoint = toStop.stopName;
+            }
           } else {
             this.selectedFromOrder = stops[0].stopOrder;
             this.selectedToOrder = stops[stops.length - 1].stopOrder;
-            this.selectedBoardingPoint = stops[0].stopName;
-            this.selectedDroppingPoint = stops[stops.length - 1].stopName;
+            if (!this.selectedBoardingPoint) {
+              this.selectedBoardingPoint = stops[0].stopName;
+            }
+            if (!this.selectedDroppingPoint) {
+              this.selectedDroppingPoint = stops[stops.length - 1].stopName;
+            }
           }
 
           this.boardingPointChanged.emit(this.selectedBoardingPoint);
@@ -2685,10 +2777,12 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
           }
         } else {
           this.ensureDefaultPoints();
+          this.tryApplyResumeStage();
         }
       },
       error: () => {
         this.ensureDefaultPoints();
+        this.tryApplyResumeStage();
       }
     });
   }
@@ -2700,6 +2794,7 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
       next: (segmentLayout: TripSeatLayout) => {
         this.layout = segmentLayout;
         this.isLoadingSegmentLayout = false;
+        this.tryApplyResumeStage();
         this.cdr.detectChanges();
       },
       error: (err) => {
@@ -2710,10 +2805,44 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
     });
   }
 
+  private tryApplyResumeStage() {
+    if (this.resumeApplied || this.resumeStage !== 2 || !this.currentUser || !this.layout || this.selectedSeats.length === 0) {
+      return;
+    }
+
+    const availableSet = new Set<string>();
+    for (const deck of this.layout.decks || []) {
+      for (const pos of deck.positions || []) {
+        if (pos.seatNumber && this.isSeatAvailable(pos)) {
+          availableSet.add(pos.seatNumber);
+        }
+      }
+    }
+
+    const unavailableSeats = this.selectedSeats.filter(sn => !availableSet.has(sn));
+    this.resumeApplied = true;
+    this.resumeHandled.emit();
+
+    if (unavailableSeats.length > 0) {
+      this.currentStage = 1;
+      this.segmentConflictNotice = `Seat(s) ${unavailableSeats.join(', ')} are no longer available for this segment. Please update your selection.`;
+      return;
+    }
+
+    if (this.passengers[0]?.name === 'John Doe' && this.currentUser?.fullName) {
+      this.passengers = [];
+    }
+    this.initContactDefaults();
+    this.syncPassengers();
+    this.currentStage = 2;
+  }
+
   private initContactDefaults() {
     if (this.currentUser) {
-      if (!this.contactEmail) this.contactEmail = this.currentUser.email || '';
-      if (!this.contactPhone) {
+      if (!this.contactEmail || this.contactEmail === 'john.doe@example.com') {
+        this.contactEmail = this.currentUser.email || '';
+      }
+      if (!this.contactPhone || this.contactPhone === '+91 98765 43210') {
         const p = this.currentUser.phone || '';
         this.contactPhone = p.startsWith('+') ? p : (p ? `+91 ${p}` : '+91 98765 43210');
       }
@@ -3301,8 +3430,23 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
 
   onContinueToPassengerDetails() {
     if (!this.canProceedToPassengerDetails) return;
+    if (!this.currentUser) {
+      this.showGuestAuthModal = true;
+      return;
+    }
     this.syncPassengers();
     this.currentStage = 2;
+  }
+
+  onGuestAuthAction(mode: 'login' | 'register') {
+    this.showGuestAuthModal = false;
+    this.guestAuthRequested.emit({
+      mode,
+      fromOrder: this.selectedFromOrder,
+      toOrder: this.selectedToOrder,
+      boardingPoint: this.selectedBoardingPoint,
+      droppingPoint: this.selectedDroppingPoint
+    });
   }
 
   onProceedToPaymentStage() {
@@ -3346,6 +3490,10 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
   }
 
   onPayNow() {
+    if (!this.currentUser) {
+      this.showGuestAuthModal = true;
+      return;
+    }
     if (this.isProcessingPayment || this.selectedSeats.length === 0) return;
     this.isProcessingPayment = true;
     this.paymentError = null;

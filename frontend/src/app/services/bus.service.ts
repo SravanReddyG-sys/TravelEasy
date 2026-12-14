@@ -1,8 +1,24 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { Observable, of } from 'rxjs';
+import { catchError, map, timeout } from 'rxjs/operators';
 import { TripSeatLayout, ScheduleStop, Bus, ScheduleFareMatrixResponse, FareOverrideItem } from '../models/bus.model';
+
+export interface PopularBusRouteItem {
+  origin: string;
+  destination: string;
+  minFare?: number | null;
+  scheduleCount: number;
+  nextTravelDate?: string;
+}
+
+export interface PublicBusDiscoveryResponse {
+  cities: string[];
+  popularRoutes: PopularBusRouteItem[];
+  totalActiveBuses: number;
+  totalActiveRoutes: number;
+  totalUpcomingSchedules: number;
+}
 
 @Injectable({
   providedIn: 'root'
@@ -270,5 +286,18 @@ export class BusService {
     if (fromStop) params.push(`fromStop=${encodeURIComponent(fromStop)}`);
     if (toStop) params.push(`toStop=${encodeURIComponent(toStop)}`);
     return this.http.get<any>(url + params.join('&'));
+  }
+
+  getPublicDiscovery(): Observable<PublicBusDiscoveryResponse> {
+    return this.http.get<PublicBusDiscoveryResponse>(`${this.apiUrl}/public/discovery`).pipe(
+      timeout(4000),
+      catchError(() => of({
+        cities: [],
+        popularRoutes: [],
+        totalActiveBuses: 0,
+        totalActiveRoutes: 0,
+        totalUpcomingSchedules: 0
+      }))
+    );
   }
 }

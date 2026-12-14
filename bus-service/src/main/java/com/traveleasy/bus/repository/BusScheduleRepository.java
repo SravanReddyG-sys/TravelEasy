@@ -51,6 +51,9 @@ public interface BusScheduleRepository extends JpaRepository<BusSchedule, Long> 
 
     List<BusSchedule> findByRouteIdOrderByTravelDateDesc(Long routeId);
 
+    @Query("SELECT s FROM BusSchedule s WHERE s.travelDate >= :fromDate AND (s.status IS NULL OR UPPER(s.status) != 'CANCELLED') ORDER BY s.travelDate ASC, s.fare ASC")
+    List<BusSchedule> findUpcomingActiveSchedules(@Param("fromDate") LocalDate fromDate);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM BusSchedule s WHERE s.id = :id")
     Optional<BusSchedule> findByIdWithLock(@Param("id") Long id);

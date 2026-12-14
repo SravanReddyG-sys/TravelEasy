@@ -1,5 +1,6 @@
 package com.traveleasy.review.controller;
 
+import com.traveleasy.review.dto.FeaturedReviewResponse;
 import com.traveleasy.review.dto.PendingReviewResponse;
 import com.traveleasy.review.dto.ReviewStatsResponse;
 import com.traveleasy.review.model.Review;
@@ -72,6 +73,31 @@ public class ReviewController {
     @GetMapping("/service/{serviceType}/{serviceId}")
     public ResponseEntity<List<Review>> getServiceReviews(@PathVariable String serviceType, @PathVariable Long serviceId) {
         return ResponseEntity.ok(reviewRepository.findByServiceTypeAndServiceIdOrderByCreatedAtDesc(serviceType.toUpperCase(), serviceId));
+    }
+
+    /**
+     * Public endpoint to retrieve top-rated featured reviews for the Home page.
+     * Excludes PII such as bookingRef and customerId.
+     */
+    @GetMapping("/public/featured")
+    public ResponseEntity<List<FeaturedReviewResponse>> getFeaturedReviews(
+            @RequestParam(defaultValue = "9") int limit) {
+        int boundedLimit = Math.max(1, Math.min(20, limit));
+        Pageable pageable = PageRequest.of(0, boundedLimit);
+        List<FeaturedReviewResponse> featured = reviewRepository.findFeaturedReviews(4, pageable)
+                .stream()
+                .map(r -> FeaturedReviewResponse.builder()
+                        .id(r.getId())
+                        .customerName(r.getCustomerName() != null && !r.getCustomerName().isBlank()
+                                ? r.getCustomerName().trim()
+                                : "TravelEasy Traveller")
+                        .serviceType(r.getServiceType())
+                        .rating(r.getRating())
+                        .comment(r.getComment())
+                        .createdAt(r.getCreatedAt())
+                        .build())
+                .toList();
+        return ResponseEntity.ok(featured);
     }
 
     /**

@@ -11,7 +11,7 @@ import { FormattedNotification } from '../../../models/notification.model';
   template: `
     <header class="top-header sticky-top d-flex align-items-center justify-content-between px-4 bg-white border-bottom">
       <!-- Brand Logo (Matches Home Page) -->
-      <a class="te-brand" (click)="onNavigateTab('dashboard')" role="button" title="Go to Dashboard">
+      <a class="te-brand" (click)="onBrandClick()" role="button" [title]="currentUser ? 'Go to Dashboard' : 'Back to Home'">
         <span class="te-brand-icon">
           <i class="fa-solid fa-paper-plane"></i>
         </span>
@@ -56,8 +56,8 @@ import { FormattedNotification } from '../../../models/notification.model';
         </div>
       </div>
 
-      <!-- Right Header Actions (Notifications & User Pill) -->
-      <div class="d-flex align-items-center gap-3">
+      <!-- Right Header Actions (Authenticated User vs Guest) -->
+      <div class="d-flex align-items-center gap-3" *ngIf="currentUser; else guestHeaderActions">
         <!-- Notification Bell -->
         <div class="position-relative">
           <button class="btn btn-light rounded-circle notification-btn position-relative" (click)="onToggleNotifications($event)" title="Notifications">
@@ -138,6 +138,17 @@ import { FormattedNotification } from '../../../models/notification.model';
           </div>
         </div>
       </div>
+
+      <ng-template #guestHeaderActions>
+        <div class="d-flex align-items-center gap-2">
+          <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold" (click)="onLoginClick()">
+            Login
+          </button>
+          <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold" (click)="onRegisterClick()">
+            Register
+          </button>
+        </div>
+      </ng-template>
     </header>
   `,
   styles: [`
@@ -275,6 +286,25 @@ export class TravellerHeaderComponent {
   @Output() notificationClick = new EventEmitter<FormattedNotification>();
   @Output() toggleUserMenu = new EventEmitter<void>();
   @Output() logout = new EventEmitter<void>();
+  @Output() goHome = new EventEmitter<void>();
+  @Output() loginClick = new EventEmitter<void>();
+  @Output() registerClick = new EventEmitter<void>();
+
+  onBrandClick() {
+    if (this.currentUser) {
+      this.onNavigateTab('dashboard');
+    } else {
+      this.goHome.emit();
+    }
+  }
+
+  onLoginClick() {
+    this.loginClick.emit();
+  }
+
+  onRegisterClick() {
+    this.registerClick.emit();
+  }
 
   onNavigateTab(tab: string) {
     this.navigateTab.emit(tab);

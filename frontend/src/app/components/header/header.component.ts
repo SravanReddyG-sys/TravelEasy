@@ -28,16 +28,16 @@ import { filter } from 'rxjs/operators';
               <a class="te-nav-link" routerLink="/home" routerLinkActive="te-nav-link--active" [routerLinkActiveOptions]="{exact: true}" (click)="closeMobileMenu()">Home</a>
             </li>
             <li>
-              <a class="te-nav-link" routerLink="/customer" fragment="buses" (click)="closeMobileMenu()">Buses</a>
+              <a class="te-nav-link" routerLink="/customer/buses" (click)="closeMobileMenu()">Buses</a>
             </li>
             <li>
-              <a class="te-nav-link" routerLink="/customer" fragment="hotels" (click)="closeMobileMenu()">Hotels</a>
+              <a class="te-nav-link" routerLink="/customer/hotels" (click)="closeMobileMenu()">Hotels</a>
             </li>
             <li>
               <a class="te-nav-link" (click)="goToAbout($event)" href="javascript:void(0)">About Us</a>
             </li>
             <li>
-              <a class="te-nav-link" (click)="goToSupport($event)" href="javascript:void(0)">Support</a>
+              <a class="te-nav-link" routerLink="/contact" routerLinkActive="te-nav-link--active" (click)="closeMobileMenu()">Support</a>
             </li>
             <!-- Mobile-only auth action row inside menu drawer -->
             <li class="te-nav-mobile-auth d-md-none">
@@ -372,12 +372,7 @@ export class HeaderComponent implements OnInit, OnDestroy {
   goToSupport(event: Event) {
     event.preventDefault();
     this.closeMobileMenu();
-    const el = document.getElementById('footer');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
-    } else {
-      this.router.navigate(['/home'], { fragment: 'footer' });
-    }
+    this.router.navigate(['/contact']);
   }
 
   logout() {

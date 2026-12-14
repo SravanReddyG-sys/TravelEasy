@@ -952,6 +952,89 @@ public class BusController {
         return ResponseEntity.ok(schedules);
     }
 
+    /**
+     * Public discovery endpoint returning active bus cities, popular upcoming routes, and aggregate counts.
+     */
+    @GetMapping("/public/discovery")
+    public ResponseEntity<Map<String, Object>> getPublicBusDiscovery() {
+        LocalDate today = LocalDate.now();
+        List<BusSchedule> upcoming = scheduleRepository.findUpcomingActiveSchedules(today);
+        List<com.traveleasy.bus.model.Route> allRoutes = routeRepository.findAll();
+
+        Map<String, String> citySet = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (com.traveleasy.bus.model.Route r : allRoutes) {
+            if (r.getStatus() == null || "ACTIVE".equalsIgnoreCase(r.getStatus())) {
+                if (r.getOrigin() != null && !r.getOrigin().isBlank()) {
+                    citySet.putIfAbsent(r.getOrigin().trim(), r.getOrigin().trim());
+                }
+                if (r.getDestination() != null && !r.getDestination().isBlank()) {
+                    citySet.putIfAbsent(r.getDestination().trim(), r.getDestination().trim());
+                }
+            }
+        }
+
+        // Aggregate upcoming schedules by normalized origin -> destination pair
+        Map<String, Map<String, Object>> routeAggregates = new LinkedHashMap<>();
+        for (BusSchedule s : upcoming) {
+            if (s.getOrigin() == null || s.getOrigin().isBlank() || s.getDestination() == null || s.getDestination().isBlank()) {
+                continue;
+            }
+            String origin = s.getOrigin().trim();
+            String destination = s.getDestination().trim();
+            citySet.putIfAbsent(origin, origin);
+            citySet.putIfAbsent(destination, destination);
+
+            String key = origin.toLowerCase() + "->" + destination.toLowerCase();
+            Map<String, Object> entry = routeAggregates.get(key);
+            Double fare = s.getFare();
+            if (entry == null) {
+                entry = new LinkedHashMap<>();
+                entry.put("origin", origin);
+                entry.put("destination", destination);
+                entry.put("minFare", fare != null && fare > 0 ? fare : null);
+                entry.put("scheduleCount", 1);
+                entry.put("nextTravelDate", s.getTravelDate() != null ? s.getTravelDate().toString() : today.toString());
+                routeAggregates.put(key, entry);
+            } else {
+                int count = ((Number) entry.get("scheduleCount")).intValue() + 1;
+                entry.put("scheduleCount", count);
+                Double existingMin = (Double) entry.get("minFare");
+                if (fare != null && fare > 0 && (existingMin == null || fare < existingMin)) {
+                    entry.put("minFare", fare);
+                }
+            }
+        }
+
+        List<Map<String, Object>> popularRoutes = routeAggregates.values().stream()
+                .sorted((a, b) -> {
+                    int countCmp = Integer.compare(
+                            ((Number) b.get("scheduleCount")).intValue(),
+                            ((Number) a.get("scheduleCount")).intValue()
+                    );
+                    if (countCmp != 0) return countCmp;
+                    Double fareA = (Double) a.get("minFare");
+                    Double fareB = (Double) b.get("minFare");
+                    if (fareA == null && fareB == null) return 0;
+                    if (fareA == null) return 1;
+                    if (fareB == null) return -1;
+                    return Double.compare(fareA, fareB);
+                })
+                .limit(8)
+                .toList();
+
+        long activeRouteCount = allRoutes.stream()
+                .filter(r -> r.getStatus() == null || "ACTIVE".equalsIgnoreCase(r.getStatus()))
+                .count();
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("cities", new ArrayList<>(citySet.values()));
+        response.put("popularRoutes", popularRoutes);
+        response.put("totalActiveBuses", busRepository.count());
+        response.put("totalActiveRoutes", activeRouteCount);
+        response.put("totalUpcomingSchedules", upcoming.size());
+        return ResponseEntity.ok(response);
+    }
+
 
 
     /**

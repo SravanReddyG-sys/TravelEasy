@@ -537,6 +537,54 @@ public class HotelController {
     }
 
     /**
+     * Public summary endpoint returning distinct active hotel cities, counts, and top featured stays.
+     */
+    @GetMapping("/public/summary")
+    public ResponseEntity<Map<String, Object>> getPublicHotelSummary() {
+        List<HotelProperty> hotels = hotelRepository.findByStatus("ACTIVE");
+
+        Map<String, String> citySet = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        List<HotelPublicDto> enriched = new ArrayList<>();
+
+        for (HotelProperty h : hotels) {
+            if (h.getCity() != null && !h.getCity().isBlank()) {
+                citySet.putIfAbsent(h.getCity().trim(), h.getCity().trim());
+            }
+            HotelPublicDto dto = HotelPublicDto.fromEntity(h);
+            List<RoomType> activeRooms = roomTypeRepository.findByHotelIdAndStatus(h.getId(), "ACTIVE");
+            Double minBasePrice = null;
+            Long selectedRoomId = null;
+            for (RoomType rt : activeRooms) {
+                if (rt.getPricePerNight() != null && rt.getPricePerNight() > 0) {
+                    if (minBasePrice == null || rt.getPricePerNight() < minBasePrice) {
+                        minBasePrice = rt.getPricePerNight();
+                        selectedRoomId = rt.getId();
+                    }
+                }
+            }
+            if (minBasePrice != null) {
+                dto.setMinPrice(minBasePrice);
+                dto.setSelectedRoomTypeId(selectedRoomId);
+            }
+            enriched.add(dto);
+        }
+
+        List<HotelPublicDto> featuredHotels = enriched.stream()
+                .sorted(Comparator
+                        .comparing((HotelPublicDto h) -> h.getStarRating() != null ? h.getStarRating() : 0, Comparator.reverseOrder())
+                        .thenComparing(h -> h.getMinPrice() != null ? h.getMinPrice() : Double.MAX_VALUE)
+                        .thenComparing(HotelPublicDto::getId))
+                .limit(6)
+                .toList();
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("cities", new ArrayList<>(citySet.values()));
+        response.put("totalActiveHotels", hotels.size());
+        response.put("featuredHotels", featuredHotels);
+        return ResponseEntity.ok(response);
+    }
+
+    /**
      * Public hotel search by destination city with optional date-wise availability filtering (BD-01).
      */
     @GetMapping("/search")

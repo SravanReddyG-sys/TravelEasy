@@ -1,7 +1,7 @@
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterModule } from '@angular/router';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 
 @Component({
@@ -61,7 +61,7 @@ import { AuthService } from '../../services/auth.service';
 
         <div class="te-reg-card">
           <!-- Back Link -->
-          <a routerLink="/register" class="te-back-link">
+          <a routerLink="/register" [queryParams]="returnUrlQueryParams" class="te-back-link">
             <i class="fa-solid fa-chevron-left me-1"></i> Back to account selection
           </a>
 
@@ -238,7 +238,7 @@ import { AuthService } from '../../services/auth.service';
             <span class="te-bottom-line"></span>
             <div class="te-bottom-login-text">
               Already have an account?
-              <a routerLink="/login" class="te-login-link">Log in</a>
+              <a routerLink="/login" [queryParams]="returnUrlQueryParams" class="te-login-link">Log in</a>
             </div>
             <span class="te-bottom-line"></span>
           </div>
@@ -810,7 +810,16 @@ export class TravellerRegisterComponent {
   loading = false;
   errorMessage = '';
 
-  constructor(private authService: AuthService, private router: Router) {}
+  get returnUrlQueryParams(): { returnUrl: string } | null {
+    const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+    return returnUrl ? { returnUrl } : null;
+  }
+
+  constructor(
+    private authService: AuthService,
+    private router: Router,
+    private route: ActivatedRoute
+  ) {}
 
   onSubmit() {
     this.errorMessage = '';
@@ -867,9 +876,11 @@ export class TravellerRegisterComponent {
     };
 
     this.authService.registerTraveller(payload).subscribe({
-      next: () => {
+      next: (user) => {
         this.loading = false;
-        this.router.navigate(['/customer']);
+        const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
+        const targetRoute = this.authService.getPostLoginRoute(user, returnUrl);
+        this.router.navigateByUrl(targetRoute);
       },
       error: (err) => {
         this.loading = false;
