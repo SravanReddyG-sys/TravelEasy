@@ -380,6 +380,7 @@ export class GuestAllocationPageComponent implements OnInit, OnChanges, OnDestro
   @Input() requestedHotelId: number | null = null;
   @Input() travellerProfile: TravellerProfile | null = null;
   @Input() coTravellers: CoTraveller[] = [];
+  @Input() autoFillCheckout: boolean | null = null;
 
   @Output() backToRoomSelection = new EventEmitter<void>();
   @Output() continueToReservationReview = new EventEmitter<{
@@ -702,7 +703,8 @@ export class GuestAllocationPageComponent implements OnInit, OnChanges, OnDestro
   }
 
   private tryAutoFillRoomOnePrimaryAdult(): void {
-    if (!this.physicalRooms || this.physicalRooms.length === 0) return;
+    const allowAutoFill = (this.autoFillCheckout ?? this.travellerService.getCachedPreferences()?.autoFillCheckout ?? true) !== false;
+    if (!allowAutoFill || !this.physicalRooms || this.physicalRooms.length === 0) return;
     const firstRoom = this.physicalRooms[0];
     if (!firstRoom || firstRoom.occupants.length > 0 || firstRoom.maxOccupancy < 1) return;
 

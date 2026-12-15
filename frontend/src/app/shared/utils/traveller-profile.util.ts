@@ -257,3 +257,17 @@ export function matchesHotelPreferences(hotel: any, prefs?: TravellerPreferences
 
   return { matches: reasons.length > 0, reasons };
 }
+
+export function formatClockTime(time24?: string | null, format: string = '12H'): string {
+  if (!time24) return '';
+  const parts = String(time24).trim().split(':');
+  const h = Number(parts[0]);
+  const m = Number(parts[1]);
+  if (isNaN(h) || isNaN(m)) return String(time24);
+  if ((format || '12H').toUpperCase() === '24H') {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+  const period = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 || 12;
+  return `${hour12}:${String(m).padStart(2, '0')} ${period}`;
+}

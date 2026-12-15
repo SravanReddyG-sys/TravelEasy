@@ -60,5 +60,26 @@ public class TravellerPreference {
     private boolean smsNotifications = true;
 
     @Builder.Default
+    private boolean tripRemindersEnabled = true;
+
+    @Builder.Default
+    private boolean inAppNotificationsEnabled = true;
+
+    @Builder.Default
+    private boolean promotionalEmailsEnabled = false;
+
+    @Builder.Default
+    private String timeFormat = "12H"; // 12H, 24H
+
+    @Builder.Default
+    private String defaultDashboardTab = "dashboard"; // dashboard, bus, hotel
+
+    @Builder.Default
+    private boolean autoFillCheckout = true;
+
+    @Builder.Default
+    private boolean maskIdProofsByDefault = true;
+
+    @Builder.Default
     private LocalDateTime updatedAt = LocalDateTime.now();
 }

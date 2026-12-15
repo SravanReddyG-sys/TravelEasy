@@ -22,4 +22,11 @@ public class UpdatePreferenceRequest {
     private String preferredCurrency;
     private Boolean emailNotifications;
     private Boolean smsNotifications;
+    private Boolean tripRemindersEnabled;
+    private Boolean inAppNotificationsEnabled;
+    private Boolean promotionalEmailsEnabled;
+    private String timeFormat;
+    private String defaultDashboardTab;
+    private Boolean autoFillCheckout;
+    private Boolean maskIdProofsByDefault;
 }

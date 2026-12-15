@@ -11,6 +11,7 @@ import { BusService } from '../../services/bus.service';
 import { HotelService } from '../../services/hotel.service';
 import { BookingService } from '../../services/booking.service';
 import { TravellerService } from '../../services/traveller.service';
+import { NewsletterService } from '../../services/newsletter.service';
 import { User } from '../../models/user.model';
 import { CoTraveller, TravellerPreferences, TravellerProfile } from '../../models/traveller.model';
 import {
@@ -123,8 +124,8 @@ export { Destination, DestinationAttraction };
         [(searchQuery)]="searchQuery"
         [showSearchSuggestions]="showSearchSuggestions"
         [filteredSuggestions]="filteredSuggestions"
-        [notificationList]="notificationList"
-        [unreadNotificationsCount]="unreadNotificationsCount"
+        [notificationList]="preferencesModel.inAppNotificationsEnabled === false ? [] : notificationList"
+        [unreadNotificationsCount]="preferencesModel.inAppNotificationsEnabled === false ? 0 : unreadNotificationsCount"
         [showNotifications]="showNotifications"
         [showUserMenu]="showUserMenu"
         (navigateTab)="switchTab($event)"
@@ -705,6 +706,7 @@ export { Destination, DestinationAttraction };
                 [travellerProfile]="profileData"
                 [travellerPreferences]="preferencesModel"
                 [coTravellers]="coTravellersList"
+                [autoFillCheckout]="preferencesModel.autoFillCheckout !== false"
                 [resumeStage]="resumeBusStage"
                 [resumeFromOrder]="resumeBusFromOrder"
                 [resumeToOrder]="resumeBusToOrder"
@@ -734,6 +736,7 @@ export { Destination, DestinationAttraction };
               [requestedHotelId]="selectedHotelId"
               [travellerProfile]="profileData"
               [coTravellers]="coTravellersList"
+              [autoFillCheckout]="preferencesModel.autoFillCheckout !== false"
               (backToRoomSelection)="onBackFromGuestAllocation()"
               (continueToReservationReview)="onProceedToReservationReview($event)"
             ></app-guest-allocation-page>
@@ -1592,12 +1595,12 @@ export { Destination, DestinationAttraction };
                             <i class="fa-regular fa-id-badge text-primary"></i>
                             <span>{{ formatIdProofTypeLabel(ct.idProofType) }}:</span>
                             <strong class="text-navy">
-                              {{ revealedCoTravellerIds[ct.id || 0] ? ct.idProofNumber : maskIdValue(ct.idProofType, ct.idProofNumber) }}
+                              {{ shouldShowCoTravellerIdPlain(ct.id) ? ct.idProofNumber : maskIdValue(ct.idProofType, ct.idProofNumber) }}
                             </strong>
                             <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-secondary"
-                                    [title]="revealedCoTravellerIds[ct.id || 0] ? 'Mask ID' : 'Reveal ID'"
+                                    [title]="shouldShowCoTravellerIdPlain(ct.id) ? 'Mask ID' : 'Reveal ID'"
                                     (click)="toggleCoTravellerIdReveal(ct.id)">
-                              <i class="fa-regular" [ngClass]="revealedCoTravellerIds[ct.id || 0] ? 'fa-eye-slash' : 'fa-eye'"></i>
+                              <i class="fa-regular" [ngClass]="shouldShowCoTravellerIdPlain(ct.id) ? 'fa-eye-slash' : 'fa-eye'"></i>
                             </button>
                           </div>
                         </div>
@@ -1636,58 +1639,424 @@ export { Destination, DestinationAttraction };
           <!-- #################### TAB 6: SETTINGS #################### -->
           <div *ngIf="activeTab === 'settings'">
             <ng-container *ngIf="currentUser; else guestSettingsTab">
-              <div class="row g-4">
-                <div class="col-lg-8">
-                  <div class="card bg-white rounded-4 border shadow-sm p-4">
-                    <h4 class="fw-bold text-navy mb-1"><i class="fa-solid fa-gear text-primary me-2"></i>Account Settings &amp; Notifications</h4>
-                    <p class="text-muted small mb-4">Manage currency display and email/SMS alert channels.</p>
-                    <form (ngSubmit)="savePreferences()" class="row g-3">
-                      <div class="col-md-6">
-                        <label class="form-label fw-semibold small">Preferred Currency</label>
-                        <select class="form-select rounded-3" [(ngModel)]="preferencesModel.preferredCurrency" name="preferredCurrency">
-                          <option value="INR">INR (₹)</option>
-                          <option value="USD">USD ($)</option>
-                          <option value="EUR">EUR (€)</option>
-                        </select>
-                      </div>
-                      <div class="col-12 mt-3">
-                        <h6 class="fw-bold text-navy mb-2">Notification Preferences</h6>
-                        <div class="form-check form-switch mb-2">
-                          <input class="form-check-input" type="checkbox" id="emailNotif" [(ngModel)]="preferencesModel.emailNotifications" name="emailNotifications">
-                          <label class="form-check-label" for="emailNotif">Receive booking confirmations &amp; updates via Email</label>
-                        </div>
-                        <div class="form-check form-switch">
-                          <input class="form-check-input" type="checkbox" id="smsNotif" [(ngModel)]="preferencesModel.smsNotifications" name="smsNotifications">
-                          <label class="form-check-label" for="smsNotif">Receive trip reminder notifications &amp; alerts via SMS</label>
-                        </div>
-                      </div>
-                      <div class="col-12 text-end mt-4">
-                        <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">
-                          <i class="fa-solid fa-floppy-disk me-1"></i> Save Settings
-                        </button>
-                      </div>
-                    </form>
-                  </div>
-                </div>
-                <div class="col-lg-4">
-                  <div class="card bg-white rounded-4 border shadow-sm p-4 h-100 d-flex flex-column justify-content-between">
+              <div class="d-flex flex-column gap-4">
+
+                <!-- Header Strip -->
+                <div class="card bg-white rounded-4 border shadow-sm p-4">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
                     <div>
-                      <h6 class="fw-bold text-navy mb-2"><i class="fa-solid fa-sliders text-primary me-2"></i>Seat &amp; Room Preferences</h6>
-                      <p class="text-muted small mb-3">
-                        Your Bus seat/berth/AC choices and Hotel room/bed/meal preferences have moved to your Profile hub for 1-click booking convenience.
+                      <h4 class="fw-bold text-navy mb-1">
+                        <i class="fa-solid fa-gear text-primary me-2"></i>Account Settings &amp; Preferences
+                      </h4>
+                      <p class="text-muted small mb-0">
+                        All notification, display, and privacy toggles take effect immediately when changed.
                       </p>
                     </div>
-                    <button type="button" class="btn btn-outline-primary rounded-pill px-3 fw-semibold" (click)="switchTab('profile')">
-                      Manage in My Profile <i class="fa-solid fa-arrow-right ms-1"></i>
+                    <span *ngIf="isSyncingPreference" class="badge rounded-pill bg-primary-subtle text-primary px-3 py-2">
+                      <i class="fa-solid fa-spinner fa-spin me-1"></i>Syncing...
+                    </span>
+                    <span *ngIf="!isSyncingPreference && settingsLastSavedLabel" class="badge rounded-pill bg-success-subtle text-success px-3 py-2">
+                      <i class="fa-solid fa-check me-1"></i>{{ settingsLastSavedLabel }}
+                    </span>
+                  </div>
+                </div>
+
+                <!-- CARD 1: ACCOUNT SECURITY & CHANGE PASSWORD -->
+                <div class="card bg-white rounded-4 border shadow-sm p-4">
+                  <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-2 border-bottom">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="section-icon-pill bg-soft-blue text-primary"><i class="fa-solid fa-shield-halved"></i></span>
+                      <div>
+                        <h5 class="fw-bold text-navy mb-0">Account Security &amp; Password</h5>
+                        <small class="text-muted smaller">Manage your login credentials and session security</small>
+                      </div>
+                    </div>
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold" (click)="logout()">
+                      <i class="fa-solid fa-right-from-bracket me-1"></i>Sign Out
+                    </button>
+                  </div>
+
+                  <div class="row g-3 bg-light rounded-4 p-3 border mb-4">
+                    <div class="col-md-5">
+                      <div class="text-muted smaller">Signed-in Email</div>
+                      <div class="fw-bold text-navy small">{{ currentUser.email }}</div>
+                    </div>
+                    <div class="col-md-3">
+                      <div class="text-muted smaller">Account Type</div>
+                      <span class="badge bg-primary-subtle text-primary fw-semibold">Verified Traveller</span>
+                    </div>
+                    <div class="col-md-4" *ngIf="currentUser.createdAt">
+                      <div class="text-muted smaller">Member Since</div>
+                      <div class="fw-semibold text-navy small">{{ currentUser.createdAt | date:'mediumDate' }}</div>
+                    </div>
+                  </div>
+
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                      <h6 class="fw-bold text-navy mb-0"><i class="fa-solid fa-key text-primary me-2"></i>Password Management</h6>
+                      <small class="text-muted smaller">Update your login password anytime using your current password</small>
+                    </div>
+                    <button *ngIf="!showChangePasswordForm"
+                            type="button"
+                            class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold"
+                            (click)="openChangePasswordForm()">
+                      <i class="fa-solid fa-key me-1"></i>Change Password
+                    </button>
+                  </div>
+
+                  <div *ngIf="passwordChangeSuccess" class="alert alert-success border-0 py-2 px-3 small rounded-3 mb-3">
+                    <i class="fa-solid fa-circle-check me-1"></i>{{ passwordChangeSuccess }}
+                  </div>
+
+                  <ng-container *ngIf="showChangePasswordForm">
+                    <div *ngIf="passwordChangeError" class="alert alert-danger border-0 py-2 px-3 small rounded-3 mb-3">
+                      <i class="fa-solid fa-circle-exclamation me-1"></i>{{ passwordChangeError }}
+                    </div>
+
+                    <form (ngSubmit)="submitPasswordChange()" class="row g-3 bg-light rounded-4 p-3 border">
+                      <div class="col-md-4">
+                        <label class="form-label fw-semibold small">Current Password <span class="text-danger">*</span></label>
+                        <div class="input-group">
+                          <input [type]="showCurrentPwd ? 'text' : 'password'"
+                                 class="form-control"
+                                 [(ngModel)]="passwordForm.currentPassword"
+                                 name="currentPassword"
+                                 placeholder="Enter current password"
+                                 required>
+                          <button type="button" class="btn btn-outline-secondary bg-white" (click)="showCurrentPwd = !showCurrentPwd" aria-label="Toggle current password visibility">
+                            <i class="fa-regular" [ngClass]="showCurrentPwd ? 'fa-eye-slash' : 'fa-eye'"></i>
+                          </button>
+                        </div>
+                      </div>
+                      <div class="col-md-4">
+                        <label class="form-label fw-semibold small">New Password <span class="text-danger">*</span></label>
+                        <div class="input-group">
+                          <input [type]="showNewPwd ? 'text' : 'password'"
+                                 class="form-control"
+                                 [(ngModel)]="passwordForm.newPassword"
+                                 name="newPassword"
+                                 placeholder="Min 8 chars, Aa1!"
+                                 required>
+                          <button type="button" class="btn btn-outline-secondary bg-white" (click)="showNewPwd = !showNewPwd" aria-label="Toggle new password visibility">
+                            <i class="fa-regular" [ngClass]="showNewPwd ? 'fa-eye-slash' : 'fa-eye'"></i>
+                          </button>
+                        </div>
+                      </div>
+                      <div class="col-md-4">
+                        <label class="form-label fw-semibold small">Confirm New Password <span class="text-danger">*</span></label>
+                        <div class="input-group">
+                          <input [type]="showConfirmPwd ? 'text' : 'password'"
+                                 class="form-control"
+                                 [(ngModel)]="passwordForm.confirmNewPassword"
+                                 name="confirmNewPassword"
+                                 placeholder="Re-enter new password"
+                                 required>
+                          <button type="button" class="btn btn-outline-secondary bg-white" (click)="showConfirmPwd = !showConfirmPwd" aria-label="Toggle confirm password visibility">
+                            <i class="fa-regular" [ngClass]="showConfirmPwd ? 'fa-eye-slash' : 'fa-eye'"></i>
+                          </button>
+                        </div>
+                      </div>
+                      <div class="col-12 d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+                        <small class="text-muted smaller">Must be 8+ characters with uppercase, lowercase, number, and special character.</small>
+                        <div class="d-flex align-items-center gap-2">
+                          <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" (click)="cancelChangePasswordForm()">Cancel</button>
+                          <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" [disabled]="isChangingPassword">
+                            <i class="fa-solid" [ngClass]="isChangingPassword ? 'fa-spinner fa-spin me-1' : 'fa-lock me-1'"></i>
+                            {{ isChangingPassword ? 'Updating...' : 'Update Password' }}
+                          </button>
+                        </div>
+                      </div>
+                    </form>
+                  </ng-container>
+                </div>
+
+                <!-- CARD 2: NOTIFICATIONS & NEWSLETTER (INSTANT APPLY) -->
+                <div class="card bg-white rounded-4 border shadow-sm p-4">
+                  <div class="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom">
+                    <span class="section-icon-pill bg-soft-amber text-warning-emphasis"><i class="fa-solid fa-bell"></i></span>
+                    <div>
+                      <h5 class="fw-bold text-navy mb-0">Notifications &amp; Communications</h5>
+                      <small class="text-muted smaller">Changes are saved and applied automatically</small>
+                    </div>
+                  </div>
+
+                  <div class="d-flex flex-column gap-3">
+                    <div class="d-flex justify-content-between align-items-center gap-3 p-3 rounded-3 bg-light border">
+                      <div>
+                        <div class="fw-bold text-navy small">Booking Confirmations &amp; E-Tickets (Email)</div>
+                        <div class="text-muted smaller">Receive instant ticket PDFs, hotel vouchers, cancellation receipts, and refund updates by email.</div>
+                      </div>
+                      <div class="form-check form-switch m-0">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               id="emailNotif"
+                               [ngModel]="preferencesModel.emailNotifications"
+                               (ngModelChange)="onInstantPreferenceChange({ emailNotifications: $event }, 'Email confirmations updated')"
+                               name="emailNotifications">
+                      </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center gap-3 p-3 rounded-3 bg-light border">
+                      <div>
+                        <div class="fw-bold text-navy small">Urgent Trip &amp; Boarding Alerts (SMS)</div>
+                        <div class="text-muted smaller">Receive bus boarding reminders, platform alerts, and schedule change alerts via SMS.</div>
+                      </div>
+                      <div class="form-check form-switch m-0">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               id="smsNotif"
+                               [ngModel]="preferencesModel.smsNotifications"
+                               (ngModelChange)="onInstantPreferenceChange({ smsNotifications: $event }, 'SMS alerts updated')"
+                               name="smsNotifications">
+                      </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center gap-3 p-3 rounded-3 bg-light border">
+                      <div>
+                        <div class="fw-bold text-navy small">Pre-Trip Departure &amp; Check-In Reminders</div>
+                        <div class="text-muted smaller">Get timely reminders 24 hours before your upcoming bus journey or hotel check-in.</div>
+                      </div>
+                      <div class="form-check form-switch m-0">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               id="tripRemindersToggle"
+                               [ngModel]="preferencesModel.tripRemindersEnabled !== false"
+                               (ngModelChange)="onInstantPreferenceChange({ tripRemindersEnabled: $event }, 'Pre-trip reminders updated')"
+                               name="tripRemindersEnabled">
+                      </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center gap-3 p-3 rounded-3 bg-light border">
+                      <div>
+                        <div class="fw-bold text-navy small">In-App Notification Bell Alerts</div>
+                        <div class="text-muted smaller">Show booking updates and payment confirmations inside the header notification bell.</div>
+                      </div>
+                      <div class="form-check form-switch m-0">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               id="inAppNotifToggle"
+                               [ngModel]="preferencesModel.inAppNotificationsEnabled !== false"
+                               (ngModelChange)="onInstantPreferenceChange({ inAppNotificationsEnabled: $event }, 'In-app bell preference updated')"
+                               name="inAppNotificationsEnabled">
+                      </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center gap-3 p-3 rounded-3 bg-light border">
+                      <div>
+                        <div class="fw-bold text-navy small">
+                          Travel Deals &amp; Newsletter Updates
+                          <span class="badge ms-1 rounded-pill"
+                                [ngClass]="newsletterSubscribed ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'">
+                            {{ newsletterSubscribed ? 'Subscribed' : 'Unsubscribed' }}
+                          </span>
+                        </div>
+                        <div class="text-muted smaller">Synced with your account email ({{ currentUser.email }}) for seasonal routes &amp; stay deals.</div>
+                      </div>
+                      <div class="form-check form-switch m-0">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               id="newsletterToggle"
+                               [disabled]="isTogglingNewsletter"
+                               [ngModel]="newsletterSubscribed"
+                               (ngModelChange)="onToggleNewsletterSubscription($event)"
+                               name="newsletterSubscribed">
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- CARD 3: DISPLAY & WORKSPACE EXPERIENCE (INSTANT APPLY) -->
+                <div class="card bg-white rounded-4 border shadow-sm p-4">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="section-icon-pill bg-soft-green text-success"><i class="fa-solid fa-desktop"></i></span>
+                      <div>
+                        <h5 class="fw-bold text-navy mb-0">Display &amp; Workspace Preferences</h5>
+                        <small class="text-muted smaller">Customize time display and your default dashboard start view</small>
+                      </div>
+                    </div>
+                    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold" (click)="switchTab('profile')">
+                      <i class="fa-solid fa-sliders me-1"></i>Bus &amp; Hotel Preferences in Profile
+                    </button>
+                  </div>
+
+                  <div class="row g-4">
+                    <div class="col-md-6">
+                      <label class="form-label fw-semibold small d-block">Departure &amp; Arrival Time Format</label>
+                      <div class="btn-group w-100" role="group" aria-label="Time format">
+                        <button type="button"
+                                class="btn btn-sm fw-semibold py-2"
+                                [ngClass]="(preferencesModel.timeFormat || '12H') === '12H' ? 'btn-primary' : 'btn-outline-secondary'"
+                                (click)="onInstantPreferenceChange({ timeFormat: '12H' }, '12-hour format enabled')">
+                          12-Hour (02:30 PM)
+                        </button>
+                        <button type="button"
+                                class="btn btn-sm fw-semibold py-2"
+                                [ngClass]="preferencesModel.timeFormat === '24H' ? 'btn-primary' : 'btn-outline-secondary'"
+                                (click)="onInstantPreferenceChange({ timeFormat: '24H' }, '24-hour format enabled')">
+                          24-Hour (14:30)
+                        </button>
+                      </div>
+                      <small class="text-muted smaller d-block mt-1">Applies live across Bus Search schedules.</small>
+                    </div>
+
+                    <div class="col-md-6">
+                      <label class="form-label fw-semibold small" for="defaultDashboardTabSelect">Default Dashboard Landing View</label>
+                      <select id="defaultDashboardTabSelect"
+                              class="form-select rounded-3"
+                              [ngModel]="preferencesModel.defaultDashboardTab || 'dashboard'"
+                              (ngModelChange)="onInstantPreferenceChange({ defaultDashboardTab: $event }, 'Default landing view updated')"
+                              name="defaultDashboardTab">
+                        <option value="dashboard">Overview Dashboard (Recommended)</option>
+                        <option value="bus">Book Buses Search</option>
+                        <option value="hotel">Book Hotels Search</option>
+                      </select>
+                      <small class="text-muted smaller d-block mt-1">Used when opening the Customer Dashboard without a direct link.</small>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- CARD 4: CHECKOUT, PRIVACY & DATA CONTROLS -->
+                <div class="card bg-white rounded-4 border shadow-sm p-4">
+                  <div class="d-flex align-items-center gap-2 mb-3 pb-2 border-bottom">
+                    <span class="section-icon-pill bg-soft-blue text-primary"><i class="fa-solid fa-user-shield"></i></span>
+                    <div>
+                      <h5 class="fw-bold text-navy mb-0">Checkout, Privacy &amp; Data Controls</h5>
+                      <small class="text-muted smaller">Manage express booking auto-fill, document masking, and personal data</small>
+                    </div>
+                  </div>
+
+                  <div class="d-flex flex-column gap-3 mb-4">
+                    <div class="d-flex justify-content-between align-items-center gap-3 p-3 rounded-3 bg-light border">
+                      <div>
+                        <div class="fw-bold text-navy small">Express Checkout Auto-Fill</div>
+                        <div class="text-muted smaller">Automatically populate Lead Passenger (Seat 1) and Room 1's first adult from your saved profile.</div>
+                      </div>
+                      <div class="form-check form-switch m-0">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               id="autoFillCheckoutToggle"
+                               [ngModel]="preferencesModel.autoFillCheckout !== false"
+                               (ngModelChange)="onInstantPreferenceChange({ autoFillCheckout: $event }, 'Checkout auto-fill preference updated')"
+                               name="autoFillCheckout">
+                      </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center gap-3 p-3 rounded-3 bg-light border">
+                      <div>
+                        <div class="fw-bold text-navy small">Mask Government ID Proof Numbers by Default</div>
+                        <div class="text-muted smaller">Hide full Aadhaar, PAN, Passport, DL, and Voter ID characters unless revealed with the eye toggle.</div>
+                      </div>
+                      <div class="form-check form-switch m-0">
+                        <input class="form-check-input"
+                               type="checkbox"
+                               id="maskIdDefaultToggle"
+                               [ngModel]="preferencesModel.maskIdProofsByDefault !== false"
+                               (ngModelChange)="onInstantPreferenceChange({ maskIdProofsByDefault: $event }, 'ID Proof masking preference updated')"
+                               name="maskIdProofsByDefault">
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="d-flex flex-wrap gap-2 pt-2 border-top">
+                    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold" (click)="exportTravellerDataJson()">
+                      <i class="fa-solid fa-file-arrow-down me-1"></i>Download My TravelEasy Data (.json)
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold" (click)="clearLocalBookingDrafts()">
+                      <i class="fa-solid fa-broom me-1"></i>Clear Temporary Booking Drafts
                     </button>
                   </div>
                 </div>
+
+                <!-- CARD 5: DANGER ZONE — ACCOUNT DEACTIVATION -->
+                <div class="card bg-white rounded-4 border border-danger-subtle shadow-sm p-4">
+                  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom border-danger-subtle">
+                    <div class="d-flex align-items-center gap-2">
+                      <span class="section-icon-pill bg-soft-pink text-danger"><i class="fa-solid fa-triangle-exclamation"></i></span>
+                      <div>
+                        <h5 class="fw-bold text-danger mb-0">Danger Zone — Deactivate Account</h5>
+                        <small class="text-muted smaller">Temporarily disable your TravelEasy account access</small>
+                      </div>
+                    </div>
+                    <button *ngIf="!showDeactivateForm"
+                            type="button"
+                            class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold"
+                            (click)="openDeactivateForm()">
+                      <i class="fa-solid fa-user-slash me-1"></i>Deactivate Account
+                    </button>
+                  </div>
+
+                  <div class="alert alert-danger border-0 rounded-4 mb-0" [class.mb-4]="showDeactivateForm">
+                    <div class="fw-bold small mb-1"><i class="fa-solid fa-circle-exclamation me-1"></i>Please review these consequences before proceeding:</div>
+                    <ul class="small mb-0 ps-3">
+                      <li>You will be signed out immediately and cannot log back in while deactivated.</li>
+                      <li>Your past &amp; upcoming booking history and receipts remain preserved in our records.</li>
+                      <li>Cancel any unwanted upcoming Bus or Hotel trips before deactivating to avoid no-show penalties.</li>
+                      <li>To reactivate your account later, you will need to contact TravelEasy Support (<strong>support&#64;traveleasy.com</strong>).</li>
+                    </ul>
+                  </div>
+
+                  <ng-container *ngIf="showDeactivateForm">
+                    <div *ngIf="deactivateError" class="alert alert-danger border-0 py-2 px-3 small rounded-3 mb-3">
+                      <i class="fa-solid fa-circle-exclamation me-1"></i>{{ deactivateError }}
+                    </div>
+
+                    <form (ngSubmit)="submitAccountDeactivation()" class="row g-3 bg-light rounded-4 p-3 border border-danger-subtle">
+                      <div class="col-md-6">
+                        <label class="form-label fw-semibold small">Reason for Leaving <span class="text-muted fw-normal">(Optional)</span></label>
+                        <select class="form-select rounded-3" [(ngModel)]="deactivateForm.reason" name="deactivateReason">
+                          <option value="">Select a reason (optional)</option>
+                          <option value="Taking a break from travel">Taking a break from travel</option>
+                          <option value="Using another TravelEasy account">Using another TravelEasy account</option>
+                          <option value="Privacy or notification preferences">Privacy or notification preferences</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+                      <div class="col-md-6">
+                        <label class="form-label fw-semibold small">Confirm Current Account Password <span class="text-danger">*</span></label>
+                        <div class="input-group">
+                          <input [type]="showDeactivatePwd ? 'text' : 'password'"
+                                 class="form-control"
+                                 [(ngModel)]="deactivateForm.currentPassword"
+                                 name="deactivateCurrentPassword"
+                                 placeholder="Enter account password to confirm"
+                                 required>
+                          <button type="button" class="btn btn-outline-secondary bg-white" (click)="showDeactivatePwd = !showDeactivatePwd" aria-label="Toggle password visibility">
+                            <i class="fa-regular" [ngClass]="showDeactivatePwd ? 'fa-eye-slash' : 'fa-eye'"></i>
+                          </button>
+                        </div>
+                      </div>
+                      <div class="col-12">
+                        <div class="form-check">
+                          <input class="form-check-input border-danger"
+                                 type="checkbox"
+                                 id="confirmDeactivateCheck"
+                                 [(ngModel)]="deactivateForm.acknowledged"
+                                 name="deactivateAcknowledged">
+                          <label class="form-check-label small fw-semibold text-navy" for="confirmDeactivateCheck">
+                            I understand the consequences and want to permanently deactivate sign-in access for {{ currentUser.email }}.
+                          </label>
+                        </div>
+                      </div>
+                      <div class="col-12 d-flex justify-content-end gap-2">
+                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" (click)="cancelDeactivateForm()">Cancel</button>
+                        <button type="submit"
+                                class="btn btn-danger btn-sm rounded-pill px-4 fw-bold"
+                                [disabled]="isDeactivatingAccount || !deactivateForm.acknowledged || !deactivateForm.currentPassword">
+                          <i class="fa-solid" [ngClass]="isDeactivatingAccount ? 'fa-spinner fa-spin me-1' : 'fa-user-slash me-1'"></i>
+                          {{ isDeactivatingAccount ? 'Deactivating...' : 'Confirm Account Deactivation' }}
+                        </button>
+                      </div>
+                    </form>
+                  </ng-container>
+                </div>
+
               </div>
             </ng-container>
             <ng-template #guestSettingsTab>
               <ng-container *ngTemplateOutlet="guestSignInPrompt; context: {
                 title: 'Sign in to Customize Settings',
-                description: 'Manage currency and email/SMS notification preferences across trips.',
+                description: 'Manage your security, notifications, display preferences, privacy controls, and account status.',
                 icon: 'fa-solid fa-gear'
               }"></ng-container>
             </ng-template>
@@ -2443,8 +2812,46 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     mealPreference: 'VEG',
     preferredCurrency: 'INR',
     emailNotifications: true,
-    smsNotifications: true
+    smsNotifications: true,
+    tripRemindersEnabled: true,
+    inAppNotificationsEnabled: true,
+    promotionalEmailsEnabled: false,
+    timeFormat: '12H',
+    defaultDashboardTab: 'dashboard',
+    autoFillCheckout: true,
+    maskIdProofsByDefault: true
   };
+
+  isSyncingPreference = false;
+  settingsLastSavedLabel = '';
+  private settingsSavedTimer: any = null;
+  newsletterSubscribed = false;
+  isTogglingNewsletter = false;
+  private hasUserExplicitlyNavigated = false;
+  private defaultTabAppliedForSession = false;
+
+  showChangePasswordForm = false;
+  passwordForm = {
+    currentPassword: '',
+    newPassword: '',
+    confirmNewPassword: ''
+  };
+  showCurrentPwd = false;
+  showNewPwd = false;
+  showConfirmPwd = false;
+  isChangingPassword = false;
+  passwordChangeError = '';
+  passwordChangeSuccess = '';
+
+  showDeactivateForm = false;
+  deactivateForm = {
+    currentPassword: '',
+    reason: '',
+    acknowledged: false
+  };
+  showDeactivatePwd = false;
+  isDeactivatingAccount = false;
+  deactivateError = '';
 
   coTravellersList: CoTraveller[] = [];
   showCoTravellerForm = false;
@@ -2507,6 +2914,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     private hotelService: HotelService,
     private bookingService: BookingService,
     private travellerService: TravellerService,
+    private newsletterService: NewsletterService,
     private route: ActivatedRoute,
     private router: Router,
     private notificationService: NotificationService
@@ -2701,6 +3109,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   switchTab(tab: string) {
+    this.hasUserExplicitlyNavigated = true;
     this.isMobileSidebarOpen = false;
     this.activeTab = tab;
     if (tab === 'hotel') {
@@ -2748,6 +3157,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       this.loadCoTravellers();
     } else if (tab === 'settings') {
       this.loadPreferences();
+      this.loadNewsletterStatus();
     } else if (tab === 'support') {
       this.loadSupportTickets();
       if (this.myBookings.length === 0) {
@@ -5993,7 +6403,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         this.profileMobileDigits = extractIndian10Digits(data?.mobileNumber || this.currentUser?.phone);
         this.emergencyMobileDigits = extractIndian10Digits(data?.emergencyContactPhone);
         this.isEditingIdProof = !data?.idProofNumber;
-        this.showProfileIdProofPlain = false;
+        this.showProfileIdProofPlain = this.preferencesModel?.maskIdProofsByDefault === false;
       }
     });
   }
@@ -6148,7 +6558,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         this.profileMobileDigits = extractIndian10Digits(saved?.mobileNumber);
         this.emergencyMobileDigits = extractIndian10Digits(saved?.emergencyContactPhone);
         this.isEditingIdProof = false;
-        this.showProfileIdProofPlain = false;
+        this.showProfileIdProofPlain = this.preferencesModel?.maskIdProofsByDefault === false;
         this.showDashboardNotice('success', 'Traveller profile updated successfully!', 5000);
         this.loadDashboardData();
       },
@@ -6288,7 +6698,20 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
 
   toggleCoTravellerIdReveal(id?: number) {
     if (!id) return;
-    this.revealedCoTravellerIds[id] = !this.revealedCoTravellerIds[id];
+    if (id in this.revealedCoTravellerIds) {
+      this.revealedCoTravellerIds[id] = !this.revealedCoTravellerIds[id];
+    } else {
+      const defaultPlain = this.preferencesModel?.maskIdProofsByDefault === false;
+      this.revealedCoTravellerIds[id] = !defaultPlain;
+    }
+  }
+
+  shouldShowCoTravellerIdPlain(id?: number): boolean {
+    if (!id) return false;
+    if (id in this.revealedCoTravellerIds) {
+      return !!this.revealedCoTravellerIds[id];
+    }
+    return this.preferencesModel?.maskIdProofsByDefault === false;
   }
 
   getInitialsForName(name?: string | null): string {
@@ -6304,6 +6727,19 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     this.travellerService.getPreferences().subscribe({
       next: (data) => {
         this.preferencesModel = { ...data };
+        this.showProfileIdProofPlain = data?.maskIdProofsByDefault === false;
+
+        // Apply default landing tab only on bare /customer or /customer/dashboard entry
+        if (!this.hasUserExplicitlyNavigated && !this.defaultTabAppliedForSession) {
+          this.defaultTabAppliedForSession = true;
+          const pathOnly = (this.router.url || '').split('?')[0].split('#')[0].replace(/\/+$/, '');
+          const isBareDashboard = pathOnly === '/customer' || pathOnly === '/customer/dashboard';
+          const hasQueryTab = (this.router.url || '').includes('tab=');
+          const prefTab = data?.defaultDashboardTab;
+          if (isBareDashboard && !hasQueryTab && (prefTab === 'bus' || prefTab === 'hotel')) {
+            this.switchTab(prefTab);
+          }
+        }
       }
     });
   }
@@ -6313,10 +6749,216 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     this.travellerService.updatePreferences(this.preferencesModel).subscribe({
       next: (saved) => {
         this.preferencesModel = { ...saved };
+        this.showProfileIdProofPlain = saved?.maskIdProofsByDefault === false;
         this.showDashboardNotice('success', 'Preferences updated successfully!', 5000);
       },
       error: (err) => {
         this.showDashboardNotice('danger', err?.error?.message || 'Unable to save preferences right now.', 5000);
+      }
+    });
+  }
+
+  onInstantPreferenceChange(patch: Partial<TravellerPreferences>, feedbackLabel: string) {
+    if (!this.currentUser) return;
+    const previous = { ...this.preferencesModel };
+    this.preferencesModel = { ...this.preferencesModel, ...patch };
+    if (patch.maskIdProofsByDefault !== undefined) {
+      this.showProfileIdProofPlain = patch.maskIdProofsByDefault === false;
+      this.revealedCoTravellerIds = {};
+    }
+
+    this.isSyncingPreference = true;
+    this.settingsLastSavedLabel = '';
+    this.travellerService.updatePreferences(patch).pipe(
+      finalize(() => { this.isSyncingPreference = false; })
+    ).subscribe({
+      next: (saved) => {
+        this.preferencesModel = { ...saved };
+        this.settingsLastSavedLabel = feedbackLabel;
+        if (this.settingsSavedTimer) clearTimeout(this.settingsSavedTimer);
+        this.settingsSavedTimer = setTimeout(() => { this.settingsLastSavedLabel = ''; }, 3500);
+      },
+      error: (err) => {
+        this.preferencesModel = previous;
+        this.showProfileIdProofPlain = previous?.maskIdProofsByDefault === false;
+        this.showDashboardNotice('danger', err?.error?.message || 'Unable to apply setting right now.', 5000);
+      }
+    });
+  }
+
+  loadNewsletterStatus() {
+    const email = this.currentUser?.email;
+    if (!email) return;
+    this.newsletterService.getStatus(email).subscribe({
+      next: (res) => {
+        this.newsletterSubscribed = String(res?.status || '').toUpperCase() === 'ACTIVE';
+      },
+      error: () => {
+        this.newsletterSubscribed = !!this.preferencesModel?.promotionalEmailsEnabled;
+      }
+    });
+  }
+
+  onToggleNewsletterSubscription(subscribed: boolean) {
+    if (!this.currentUser) return;
+    const prev = this.newsletterSubscribed;
+    this.newsletterSubscribed = subscribed;
+    this.isTogglingNewsletter = true;
+    this.newsletterService.updateAuthenticatedPreference(subscribed).pipe(
+      finalize(() => { this.isTogglingNewsletter = false; })
+    ).subscribe({
+      next: (res) => {
+        this.newsletterSubscribed = !!res?.subscribed;
+        this.onInstantPreferenceChange(
+          { promotionalEmailsEnabled: this.newsletterSubscribed },
+          this.newsletterSubscribed ? 'Subscribed to newsletter deals' : 'Unsubscribed from newsletter'
+        );
+      },
+      error: (err) => {
+        this.newsletterSubscribed = prev;
+        this.showDashboardNotice('danger', err?.error?.message || 'Unable to update newsletter subscription right now.', 5000);
+      }
+    });
+  }
+
+  openChangePasswordForm() {
+    this.showChangePasswordForm = true;
+    this.passwordChangeError = '';
+    this.passwordChangeSuccess = '';
+    this.passwordForm = { currentPassword: '', newPassword: '', confirmNewPassword: '' };
+  }
+
+  cancelChangePasswordForm() {
+    this.showChangePasswordForm = false;
+    this.passwordChangeError = '';
+    this.passwordForm = { currentPassword: '', newPassword: '', confirmNewPassword: '' };
+  }
+
+  openDeactivateForm() {
+    this.showDeactivateForm = true;
+    this.deactivateError = '';
+    this.deactivateForm = { currentPassword: '', reason: '', acknowledged: false };
+  }
+
+  cancelDeactivateForm() {
+    this.showDeactivateForm = false;
+    this.deactivateError = '';
+    this.deactivateForm = { currentPassword: '', reason: '', acknowledged: false };
+  }
+
+  submitPasswordChange() {
+    if (!this.currentUser) return;
+    this.passwordChangeError = '';
+    this.passwordChangeSuccess = '';
+
+    const { currentPassword, newPassword, confirmNewPassword } = this.passwordForm;
+    if (!currentPassword || !newPassword || !confirmNewPassword) {
+      this.passwordChangeError = 'Please complete all password fields.';
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      this.passwordChangeError = 'New password and confirmation do not match.';
+      return;
+    }
+    if (newPassword === currentPassword) {
+      this.passwordChangeError = 'New password must differ from your current password.';
+      return;
+    }
+    const strengthRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&#^()_+\-=\[\]{};':"\\|,.<>\/?]).{8,100}$/;
+    if (!strengthRegex.test(newPassword)) {
+      this.passwordChangeError = 'Password must be 8+ characters and include uppercase, lowercase, number, and special character.';
+      return;
+    }
+
+    this.isChangingPassword = true;
+    this.authService.changePassword({ currentPassword, newPassword, confirmNewPassword }).pipe(
+      finalize(() => { this.isChangingPassword = false; })
+    ).subscribe({
+      next: (res) => {
+        this.passwordChangeSuccess = res?.message || 'Password updated successfully.';
+        this.passwordForm = { currentPassword: '', newPassword: '', confirmNewPassword: '' };
+        this.showChangePasswordForm = false;
+        this.showDashboardNotice('success', 'Password changed successfully!', 5000);
+      },
+      error: (err) => {
+        this.passwordChangeError = err?.error?.message || 'Unable to update password right now.';
+      }
+    });
+  }
+
+  clearLocalBookingDrafts() {
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem('traveleasy_stay_summary');
+        sessionStorage.removeItem('traveleasy_guest_allocation_state');
+        sessionStorage.removeItem('traveleasy_reservation_review_state');
+        sessionStorage.removeItem('traveleasy_bus_booking_draft');
+      }
+      this.showDashboardNotice('info', 'Temporary in-progress booking drafts cleared from this browser.', 5000);
+    } catch {
+      this.showDashboardNotice('danger', 'Unable to clear browser storage drafts.', 5000);
+    }
+  }
+
+  exportTravellerDataJson() {
+    if (!this.currentUser) return;
+    const bundle = {
+      exportedAt: new Date().toISOString(),
+      account: {
+        id: this.currentUser.id,
+        fullName: this.currentUser.fullName,
+        email: this.currentUser.email,
+        role: this.currentUser.role
+      },
+      profile: this.profileData,
+      preferences: this.preferencesModel,
+      coTravellers: this.coTravellersList,
+      favourites: this.favouritesList,
+      supportTickets: this.supportTickets,
+      bookings: this.myBookings
+    };
+    try {
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `traveleasy-data-${this.currentUser.id || 'traveller'}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      this.showDashboardNotice('success', 'Your TravelEasy data export has started downloading.', 5000);
+    } catch {
+      this.showDashboardNotice('danger', 'Unable to download account data in this browser.', 5000);
+    }
+  }
+
+  submitAccountDeactivation() {
+    if (!this.currentUser) return;
+    this.deactivateError = '';
+
+    if (!this.deactivateForm.acknowledged) {
+      this.deactivateError = 'Please acknowledge the deactivation consequences first.';
+      return;
+    }
+    if (!this.deactivateForm.currentPassword) {
+      this.deactivateError = 'Please enter your current password to confirm deactivation.';
+      return;
+    }
+
+    this.isDeactivatingAccount = true;
+    this.authService.deactivateAccount({
+      currentPassword: this.deactivateForm.currentPassword,
+      reason: this.deactivateForm.reason || undefined
+    }).pipe(
+      finalize(() => { this.isDeactivatingAccount = false; })
+    ).subscribe({
+      next: () => {
+        this.travellerService.clearSessionCache();
+        this.router.navigate(['/login'], { queryParams: { deactivated: '1' } });
+      },
+      error: (err) => {
+        this.deactivateError = err?.error?.message || 'Unable to deactivate account. Please verify your password.';
       }
     });
   }

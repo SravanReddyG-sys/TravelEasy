@@ -19,4 +19,17 @@ export class NewsletterService {
   subscribe(email: string): Observable<NewsletterResponse> {
     return this.http.post<NewsletterResponse>(`${this.apiUrl}/subscribe`, { email });
   }
+
+  getStatus(email: string): Observable<{ email: string; status: string }> {
+    return this.http.get<{ email: string; status: string }>(`${this.apiUrl}/status`, {
+      params: { email }
+    });
+  }
+
+  updateAuthenticatedPreference(subscribed: boolean): Observable<{ email: string; status: string; subscribed: boolean; message: string }> {
+    return this.http.put<{ email: string; status: string; subscribed: boolean; message: string }>(
+      `${this.apiUrl}/preference`,
+      { subscribed }
+    );
+  }
 }

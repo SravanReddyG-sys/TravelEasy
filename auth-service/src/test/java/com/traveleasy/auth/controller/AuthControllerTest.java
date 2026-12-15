@@ -1054,4 +1054,103 @@ public class AuthControllerTest {
                 .andExpect(jsonPath("$.applicationToken").value("mockAppToken"))
                 .andExpect(jsonPath("$.applicationDetails.organizationName").value("Pending Bus Co."));
     }
+
+    @Test
+    void testChangePassword_UnauthenticatedRejected() throws Exception {
+        ChangePasswordRequest req = new ChangePasswordRequest();
+        req.setCurrentPassword("OldPass1!");
+        req.setNewPassword("NewPass123!");
+        req.setConfirmNewPassword("NewPass123!");
+
+        mockMvc.perform(post("/api/auth/change-password")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void testChangePassword_WrongCurrentAndSuccess() throws Exception {
+        User traveller = User.builder()
+                .id(201L)
+                .email("trav@traveleasy.com")
+                .password("encodedOld")
+                .fullName("Test Traveller")
+                .role(Role.ROLE_CUSTOMER)
+                .status("ACTIVE")
+                .build();
+
+        when(jwtUtil.validateToken("valid-jwt")).thenReturn(true);
+        when(jwtUtil.extractEmail("valid-jwt")).thenReturn("trav@traveleasy.com");
+        when(userRepository.findByEmail("trav@traveleasy.com")).thenReturn(Optional.of(traveller));
+        when(passwordEncoder.matches("WrongOld1!", "encodedOld")).thenReturn(false);
+        when(passwordEncoder.matches("OldPass1!", "encodedOld")).thenReturn(true);
+
+        ChangePasswordRequest badReq = new ChangePasswordRequest();
+        badReq.setCurrentPassword("WrongOld1!");
+        badReq.setNewPassword("NewPass123!");
+        badReq.setConfirmNewPassword("NewPass123!");
+
+        mockMvc.perform(post("/api/auth/change-password")
+                .header("Authorization", "Bearer valid-jwt")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(badReq)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Current password is incorrect."));
+
+        ChangePasswordRequest okReq = new ChangePasswordRequest();
+        okReq.setCurrentPassword("OldPass1!");
+        okReq.setNewPassword("NewPass123!");
+        okReq.setConfirmNewPassword("NewPass123!");
+
+        mockMvc.perform(post("/api/auth/change-password")
+                .header("Authorization", "Bearer valid-jwt")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(okReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Password updated successfully."));
+
+        verify(passwordEncoder).encode("NewPass123!");
+        verify(userRepository).save(traveller);
+    }
+
+    @Test
+    void testDeactivateAccount_RequiresPasswordAndSetsDeactivated() throws Exception {
+        User traveller = User.builder()
+                .id(202L)
+                .email("deact@traveleasy.com")
+                .password("encodedCurrent")
+                .fullName("Deactivate User")
+                .role(Role.ROLE_CUSTOMER)
+                .status("ACTIVE")
+                .build();
+
+        when(jwtUtil.validateToken("deact-jwt")).thenReturn(true);
+        when(jwtUtil.extractEmail("deact-jwt")).thenReturn("deact@traveleasy.com");
+        when(userRepository.findByEmail("deact@traveleasy.com")).thenReturn(Optional.of(traveller));
+        when(passwordEncoder.matches("WrongPass1!", "encodedCurrent")).thenReturn(false);
+        when(passwordEncoder.matches("RightPass1!", "encodedCurrent")).thenReturn(true);
+
+        DeactivateAccountRequest wrongReq = new DeactivateAccountRequest();
+        wrongReq.setCurrentPassword("WrongPass1!");
+
+        mockMvc.perform(post("/api/auth/deactivate")
+                .header("Authorization", "Bearer deact-jwt")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(wrongReq)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Incorrect password. Account deactivation canceled."));
+
+        DeactivateAccountRequest okReq = new DeactivateAccountRequest();
+        okReq.setCurrentPassword("RightPass1!");
+        okReq.setReason("No longer travelling");
+
+        mockMvc.perform(post("/api/auth/deactivate")
+                .header("Authorization", "Bearer deact-jwt")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(okReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DEACTIVATED"));
+
+        verify(userRepository).save(argThat(u -> "DEACTIVATED".equals(u.getStatus())));
+    }
 }

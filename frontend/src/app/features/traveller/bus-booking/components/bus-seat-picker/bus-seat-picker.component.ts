@@ -2717,6 +2717,7 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
   @Input() travellerProfile: TravellerProfile | null = null;
   @Input() travellerPreferences: TravellerPreferences | null = null;
   @Input() coTravellers: CoTraveller[] = [];
+  @Input() autoFillCheckout = true;
   @Input() resumeStage: 1 | 2 | null = null;
   @Input() resumeFromOrder: number | null = null;
   @Input() resumeToOrder: number | null = null;
@@ -2968,11 +2969,13 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
     const oldMap = new Map<string, PassengerInfo>();
     this.passengers.forEach(p => oldMap.set(p.seatNumber, p));
 
+    const allowAutoFill = this.autoFillCheckout !== false && this.travellerPreferences?.autoFillCheckout !== false;
+
     this.passengers = this.selectedSeats.map((seatNo, idx) => {
       const existing = oldMap.get(seatNo);
       if (existing) {
-        // Hydrate Seat 1 automatically if profile arrived asynchronously and fields are still blank
-        if (idx === 0 && this.currentUser) {
+        // Hydrate Seat 1 automatically if enabled & profile arrived asynchronously while fields are blank
+        if (idx === 0 && this.currentUser && allowAutoFill) {
           const selfDefaults = this.buildSelfPassengerDefaults(seatNo);
           if (!existing.name && selfDefaults.name) existing.name = selfDefaults.name;
           if (existing.age === null && selfDefaults.age !== null) existing.age = selfDefaults.age;
@@ -2986,10 +2989,10 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
         return existing;
       }
 
-      if (idx === 0 && this.currentUser) {
+      if (idx === 0 && this.currentUser && allowAutoFill) {
         return this.buildSelfPassengerDefaults(seatNo);
       }
-      if (idx === 0) {
+      if (idx === 0 && !this.currentUser) {
         return {
           seatNumber: seatNo,
           name: 'John Doe',

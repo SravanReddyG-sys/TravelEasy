@@ -72,6 +72,7 @@ import { hasActiveBusPreference, matchesBusPreferences } from '../../../../../sh
           [isSelected]="selectedSchedule?.id === b.id"
           [isSaved]="isBusSaved(b.id)"
           [preferenceMatchReasons]="getBusMatchReasons(b)"
+          [timeFormat]="travellerPreferences?.timeFormat || '12H'"
           (selectSeats)="onToggleSeats(b)"
           (saveToFavourites)="saveToFavourites.emit($event)"
         ></app-bus-result-card>

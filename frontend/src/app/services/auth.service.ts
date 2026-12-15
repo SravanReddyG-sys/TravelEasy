@@ -309,6 +309,16 @@ export class AuthService {
     return this.http.post<any>(`${this.apiUrl}/auth/reset-password`, data);
   }
 
+  changePassword(data: { currentPassword: string; newPassword: string; confirmNewPassword: string }): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/auth/change-password`, data);
+  }
+
+  deactivateAccount(data: { currentPassword: string; reason?: string }): Observable<any> {
+    return this.http.post<any>(`${this.apiUrl}/auth/deactivate`, data).pipe(
+      tap(() => this.logout())
+    );
+  }
+
   logout() {
     this.startupValidationStarted = false;
     this.clearStoredUserSession();

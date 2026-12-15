@@ -26,5 +26,12 @@ public class TravellerPreferenceDto {
     private String preferredCurrency;
     private boolean emailNotifications;
     private boolean smsNotifications;
+    private boolean tripRemindersEnabled;
+    private boolean inAppNotificationsEnabled;
+    private boolean promotionalEmailsEnabled;
+    private String timeFormat;
+    private String defaultDashboardTab;
+    private boolean autoFillCheckout;
+    private boolean maskIdProofsByDefault;
     private LocalDateTime updatedAt;
 }

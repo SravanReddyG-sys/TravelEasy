@@ -453,6 +453,105 @@ public class AuthController {
         return ResponseEntity.ok(Map.of("message", "Password has been reset successfully. You can now login with your new password."));
     }
 
+    private static final java.util.regex.Pattern STRONG_PASSWORD_PATTERN = java.util.regex.Pattern.compile(
+        "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@$!%*?&#^()_+\\-=\\[\\]{};':\"\\\\|,.<>\\/?]).{8,100}$"
+    );
+
+    private record AuthenticatedUserResult(User user, ResponseEntity<?> errorResponse) {}
+
+    private AuthenticatedUserResult resolveAuthenticatedActiveUser(String authHeader) {
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            return new AuthenticatedUserResult(null, ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Authorization Bearer token is required")));
+        }
+        String token = authHeader.substring(7).trim();
+        if (token.isEmpty() || !jwtUtil.validateToken(token)) {
+            return new AuthenticatedUserResult(null, ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Invalid or expired authorization token")));
+        }
+        String email = jwtUtil.extractEmail(token);
+        if (email == null || email.trim().isEmpty()) {
+            return new AuthenticatedUserResult(null, ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("message", "Token contains no valid user email")));
+        }
+        User user = userRepository.findByEmail(email.trim().toLowerCase()).orElse(null);
+        if (user == null) {
+            return new AuthenticatedUserResult(null, ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("message", "User account not found")));
+        }
+        if ("SUSPENDED".equalsIgnoreCase(user.getStatus()) || "DEACTIVATED".equalsIgnoreCase(user.getStatus())) {
+            return new AuthenticatedUserResult(null, ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("message", "Account is not active.")));
+        }
+        return new AuthenticatedUserResult(user, null);
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<?> changePassword(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @RequestBody ChangePasswordRequest request) {
+        AuthenticatedUserResult auth = resolveAuthenticatedActiveUser(authHeader);
+        if (auth.errorResponse() != null) {
+            return auth.errorResponse();
+        }
+        User user = auth.user();
+
+        if (request == null
+                || request.getCurrentPassword() == null || request.getCurrentPassword().isBlank()
+                || request.getNewPassword() == null || request.getNewPassword().isBlank()
+                || request.getConfirmNewPassword() == null || request.getConfirmNewPassword().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Please fill in current password, new password, and confirmation."));
+        }
+
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Current password is incorrect."));
+        }
+
+        if (request.getNewPassword().equals(request.getCurrentPassword())) {
+            return ResponseEntity.badRequest().body(Map.of("message", "New password must be different from your current password."));
+        }
+
+        if (!request.getNewPassword().equals(request.getConfirmNewPassword())) {
+            return ResponseEntity.badRequest().body(Map.of("message", "New password and confirmation do not match."));
+        }
+
+        if (!STRONG_PASSWORD_PATTERN.matcher(request.getNewPassword()).matches()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                "message", "Password must be at least 8 characters and include uppercase, lowercase, number, and special character."
+            ));
+        }
+
+        user.setPassword(passwordEncoder.encode(request.getNewPassword()));
+        userRepository.save(user);
+        return ResponseEntity.ok(Map.of("message", "Password updated successfully."));
+    }
+
+    @PostMapping("/deactivate")
+    public ResponseEntity<?> deactivateAccount(
+            @RequestHeader(value = "Authorization", required = false) String authHeader,
+            @RequestBody(required = false) DeactivateAccountRequest request) {
+        AuthenticatedUserResult auth = resolveAuthenticatedActiveUser(authHeader);
+        if (auth.errorResponse() != null) {
+            return auth.errorResponse();
+        }
+        User user = auth.user();
+
+        if (request == null || request.getCurrentPassword() == null || request.getCurrentPassword().isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Please enter your current password to confirm account deactivation."));
+        }
+
+        if (!passwordEncoder.matches(request.getCurrentPassword(), user.getPassword())) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Incorrect password. Account deactivation canceled."));
+        }
+
+        user.setStatus("DEACTIVATED");
+        userRepository.save(user);
+        return ResponseEntity.ok(Map.of(
+            "status", "DEACTIVATED",
+            "message", "Your TravelEasy account has been deactivated."
+        ));
+    }
+
     // Legacy fallback for backwards compatibility
     @PostMapping("/register")
     public ResponseEntity<?> registerLegacy(@RequestBody RegisterRequest request) {

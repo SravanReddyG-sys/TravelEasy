@@ -510,7 +510,7 @@ public class TravellerSecurityAndEndpointsTest {
         String tokenA = generateToken(8L, "fam@traveleasy.com", "ROLE_CUSTOMER", "Meera Iyer");
         String tokenB = generateToken(9L, "other@traveleasy.com", "ROLE_CUSTOMER", "Other User");
 
-        // Bus + Hotel preferences update
+        // Bus + Hotel + Settings preferences update
         UpdatePreferenceRequest prefReq = UpdatePreferenceRequest.builder()
                 .seatPreference("WINDOW")
                 .berthPreference("LOWER")
@@ -520,6 +520,13 @@ public class TravellerSecurityAndEndpointsTest {
                 .hotelBedPreference("KING")
                 .hotelMealPreference("BREAKFAST_INCLUDED")
                 .nonSmokingRoom(true)
+                .tripRemindersEnabled(false)
+                .inAppNotificationsEnabled(true)
+                .promotionalEmailsEnabled(true)
+                .timeFormat("24H")
+                .defaultDashboardTab("hotel")
+                .autoFillCheckout(false)
+                .maskIdProofsByDefault(false)
                 .build();
 
         mockMvc.perform(put("/api/traveller/preferences")
@@ -530,7 +537,20 @@ public class TravellerSecurityAndEndpointsTest {
                 .andExpect(jsonPath("$.busTypePreference").value("SLEEPER"))
                 .andExpect(jsonPath("$.busAcPreference").value("AC"))
                 .andExpect(jsonPath("$.hotelRoomTypePreference").value("DELUXE"))
-                .andExpect(jsonPath("$.hotelMealPreference").value("BREAKFAST_INCLUDED"));
+                .andExpect(jsonPath("$.hotelMealPreference").value("BREAKFAST_INCLUDED"))
+                .andExpect(jsonPath("$.tripRemindersEnabled").value(false))
+                .andExpect(jsonPath("$.timeFormat").value("24H"))
+                .andExpect(jsonPath("$.defaultDashboardTab").value("hotel"))
+                .andExpect(jsonPath("$.autoFillCheckout").value(false))
+                .andExpect(jsonPath("$.maskIdProofsByDefault").value(false));
+
+        // Invalid timeFormat -> 400 Bad Request
+        UpdatePreferenceRequest badPref = UpdatePreferenceRequest.builder().timeFormat("48H").build();
+        mockMvc.perform(put("/api/traveller/preferences")
+                        .header("Authorization", "Bearer " + tokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(badPref)))
+                .andExpect(status().isBadRequest());
 
         // Create Co-Traveller with DOB (auto age) + optional Voter ID
         CoTravellerRequest coReq = CoTravellerRequest.builder()

@@ -2,8 +2,11 @@ package com.traveleasy.notification.controller;
 
 import com.traveleasy.notification.model.NewsletterSubscription;
 import com.traveleasy.notification.repository.NewsletterSubscriptionRepository;
+import com.traveleasy.notification.security.NotificationSecurityService;
+import io.jsonwebtoken.Claims;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -19,6 +22,7 @@ import java.util.regex.Pattern;
 public class NewsletterController {
 
     private final NewsletterSubscriptionRepository subscriptionRepository;
+    private final NotificationSecurityService securityService;
 
     private static final Pattern EMAIL_PATTERN = Pattern.compile(
             "^[a-zA-Z0-9_+&*-]+(?:\\.[a-zA-Z0-9_+&*-]+)*@(?:[a-zA-Z0-9-]+\\.)+[a-zA-Z]{2,7}$"
@@ -103,5 +107,57 @@ public class NewsletterController {
                         "status", "NOT_FOUND",
                         "message", "No subscription found for " + normalized
                 )));
+    }
+
+    @PutMapping("/preference")
+    public ResponseEntity<?> updateAuthenticatedPreference(
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authHeader,
+            @RequestBody(required = false) Map<String, Object> request) {
+        Claims claims;
+        try {
+            claims = securityService.validateUserToken(authHeader);
+        } catch (SecurityException se) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of(
+                    "status", "UNAUTHORIZED",
+                    "message", se.getMessage()
+            ));
+        }
+
+        String rawEmail = securityService.extractEmail(claims);
+        if (rawEmail == null || rawEmail.trim().isEmpty()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                    "status", "FORBIDDEN",
+                    "message", "Token must contain a valid email subject."
+            ));
+        }
+        String normalized = rawEmail.trim().toLowerCase();
+        boolean subscribed = request != null && Boolean.TRUE.equals(request.get("subscribed"));
+
+        NewsletterSubscription sub = subscriptionRepository.findByEmail(normalized)
+                .orElseGet(() -> NewsletterSubscription.builder()
+                        .email(normalized)
+                        .subscribedAt(LocalDateTime.now())
+                        .build());
+
+        if (subscribed) {
+            sub.setStatus("ACTIVE");
+            sub.setUnsubscribedAt(null);
+            if (sub.getSubscribedAt() == null) {
+                sub.setSubscribedAt(LocalDateTime.now());
+            }
+        } else {
+            sub.setStatus("UNSUBSCRIBED");
+            sub.setUnsubscribedAt(LocalDateTime.now());
+        }
+
+        NewsletterSubscription saved = subscriptionRepository.save(sub);
+        return ResponseEntity.ok(Map.of(
+                "email", saved.getEmail(),
+                "status", saved.getStatus(),
+                "subscribed", "ACTIVE".equalsIgnoreCase(saved.getStatus()),
+                "message", "ACTIVE".equalsIgnoreCase(saved.getStatus())
+                        ? "Newsletter & deals emails enabled."
+                        : "Unsubscribed from newsletter & promotional emails."
+        ));
     }
 }

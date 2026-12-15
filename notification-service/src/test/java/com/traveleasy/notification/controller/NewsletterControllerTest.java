@@ -3,8 +3,12 @@ package com.traveleasy.notification.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.traveleasy.notification.model.NewsletterSubscription;
 import com.traveleasy.notification.repository.NewsletterSubscriptionRepository;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.SignatureAlgorithm;
+import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
@@ -12,7 +16,9 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.Date;
 import java.util.Map;
 import java.util.Optional;
 
@@ -20,6 +26,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -32,6 +39,9 @@ public class NewsletterControllerTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Value("${jwt.secret}")
+    private String jwtSecret;
 
     @MockBean
     private NewsletterSubscriptionRepository subscriptionRepository;
@@ -141,5 +151,52 @@ public class NewsletterControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value("subscriber@traveleasy.com"))
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
+    }
+
+    @Test
+    void testUpdateAuthenticatedPreference_ToggleSubscribeAndUnsubscribe() throws Exception {
+        String token = Jwts.builder()
+                .setSubject("settings@traveleasy.com")
+                .claim("userId", 88L)
+                .claim("role", "ROLE_CUSTOMER")
+                .setIssuedAt(new Date())
+                .setExpiration(new Date(System.currentTimeMillis() + 3600000))
+                .signWith(Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8)), SignatureAlgorithm.HS256)
+                .compact();
+
+        // Unauthenticated rejected -> 401
+        mockMvc.perform(put("/api/newsletter/preference")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("subscribed", true))))
+                .andExpect(status().isUnauthorized());
+
+        when(subscriptionRepository.findByEmail("settings@traveleasy.com")).thenReturn(Optional.empty());
+        when(subscriptionRepository.save(any(NewsletterSubscription.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // Subscribe via Settings -> ACTIVE
+        mockMvc.perform(put("/api/newsletter/preference")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("subscribed", true))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.subscribed").value(true));
+
+        // Unsubscribe via Settings -> UNSUBSCRIBED
+        NewsletterSubscription active = NewsletterSubscription.builder()
+                .id(15L)
+                .email("settings@traveleasy.com")
+                .status("ACTIVE")
+                .subscribedAt(LocalDateTime.now())
+                .build();
+        when(subscriptionRepository.findByEmail("settings@traveleasy.com")).thenReturn(Optional.of(active));
+
+        mockMvc.perform(put("/api/newsletter/preference")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("subscribed", false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UNSUBSCRIBED"))
+                .andExpect(jsonPath("$.subscribed").value(false));
     }
 }

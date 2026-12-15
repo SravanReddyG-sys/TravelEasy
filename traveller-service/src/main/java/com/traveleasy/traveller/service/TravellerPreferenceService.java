@@ -44,6 +44,25 @@ public class TravellerPreferenceService {
         if (request.getPreferredCurrency() != null) pref.setPreferredCurrency(request.getPreferredCurrency().trim().toUpperCase());
         if (request.getEmailNotifications() != null) pref.setEmailNotifications(request.getEmailNotifications());
         if (request.getSmsNotifications() != null) pref.setSmsNotifications(request.getSmsNotifications());
+        if (request.getTripRemindersEnabled() != null) pref.setTripRemindersEnabled(request.getTripRemindersEnabled());
+        if (request.getInAppNotificationsEnabled() != null) pref.setInAppNotificationsEnabled(request.getInAppNotificationsEnabled());
+        if (request.getPromotionalEmailsEnabled() != null) pref.setPromotionalEmailsEnabled(request.getPromotionalEmailsEnabled());
+        if (request.getTimeFormat() != null) {
+            String tf = request.getTimeFormat().trim().toUpperCase();
+            if (!"12H".equals(tf) && !"24H".equals(tf)) {
+                throw new IllegalArgumentException("Time format must be 12H or 24H.");
+            }
+            pref.setTimeFormat(tf);
+        }
+        if (request.getDefaultDashboardTab() != null) {
+            String tab = request.getDefaultDashboardTab().trim().toLowerCase();
+            if (!"dashboard".equals(tab) && !"bus".equals(tab) && !"hotel".equals(tab)) {
+                throw new IllegalArgumentException("Default landing tab must be dashboard, bus, or hotel.");
+            }
+            pref.setDefaultDashboardTab(tab);
+        }
+        if (request.getAutoFillCheckout() != null) pref.setAutoFillCheckout(request.getAutoFillCheckout());
+        if (request.getMaskIdProofsByDefault() != null) pref.setMaskIdProofsByDefault(request.getMaskIdProofsByDefault());
         pref.setUpdatedAt(LocalDateTime.now());
 
         TravellerPreference saved = preferenceRepository.save(pref);
@@ -66,6 +85,13 @@ public class TravellerPreferenceService {
                 .preferredCurrency(pref.getPreferredCurrency())
                 .emailNotifications(pref.isEmailNotifications())
                 .smsNotifications(pref.isSmsNotifications())
+                .tripRemindersEnabled(pref.isTripRemindersEnabled())
+                .inAppNotificationsEnabled(pref.isInAppNotificationsEnabled())
+                .promotionalEmailsEnabled(pref.isPromotionalEmailsEnabled())
+                .timeFormat(pref.getTimeFormat() != null ? pref.getTimeFormat() : "12H")
+                .defaultDashboardTab(pref.getDefaultDashboardTab() != null ? pref.getDefaultDashboardTab() : "dashboard")
+                .autoFillCheckout(pref.isAutoFillCheckout())
+                .maskIdProofsByDefault(pref.isMaskIdProofsByDefault())
                 .updatedAt(pref.getUpdatedAt())
                 .build();
     }

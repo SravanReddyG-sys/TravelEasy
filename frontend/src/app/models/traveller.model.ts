@@ -42,6 +42,13 @@ export interface TravellerPreferences {
   preferredCurrency?: string;
   emailNotifications?: boolean;
   smsNotifications?: boolean;
+  tripRemindersEnabled?: boolean;
+  inAppNotificationsEnabled?: boolean;
+  promotionalEmailsEnabled?: boolean;
+  timeFormat?: '12H' | '24H' | string;
+  defaultDashboardTab?: 'dashboard' | 'bus' | 'hotel' | string;
+  autoFillCheckout?: boolean;
+  maskIdProofsByDefault?: boolean;
   updatedAt?: string;
 }
 
