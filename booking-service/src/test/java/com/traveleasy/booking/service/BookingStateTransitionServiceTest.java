@@ -230,4 +230,43 @@ public class BookingStateTransitionServiceTest {
         assertDoesNotThrow(() -> transitionService.confirmBooking(booking));
         assertEquals("CONFIRMED", booking.getStatus());
     }
+
+    @Test
+    @DisplayName("confirmBooking on COMPLETED or terminal statuses is idempotent no-op without outbox insertion")
+    void testConfirmBooking_TerminalStatuses_NoOp() {
+        for (String status : List.of("COMPLETED", "CHECKED_IN", "CHECKED_OUT", "NO_SHOW", "CANCELLED")) {
+            Booking booking = Booking.builder()
+                    .id(10L)
+                    .bookingRef("BKG-TERM-" + status)
+                    .status(status)
+                    .build();
+
+            Booking result = transitionService.confirmBooking(booking);
+
+            assertEquals(status, result.getStatus());
+        }
+        verify(bookingRepository, never()).save(any());
+        verify(outboxRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    @DisplayName("confirmBooking skips duplicate outbox insertion when eventId already exists")
+    void testConfirmBooking_ExistingOutboxEvent_SkipsSaveAndFlush() {
+        Booking booking = Booking.builder()
+                .id(11L)
+                .bookingRef("BKG-BUS-1011")
+                .customerId(51L)
+                .customerEmail("user@example.com")
+                .status("PENDING_PAYMENT")
+                .build();
+
+        when(bookingRepository.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(outboxRepository.existsByEventId("BKG-EVT-BKG-BUS-1011-CONFIRMED")).thenReturn(true);
+
+        Booking result = transitionService.confirmBooking(booking);
+
+        assertEquals("CONFIRMED", result.getStatus());
+        verify(outboxRepository).existsByEventId("BKG-EVT-BKG-BUS-1011-CONFIRMED");
+        verify(outboxRepository, never()).saveAndFlush(any());
+    }
 }

@@ -57,8 +57,12 @@ public class PaymentOutboxPublisher {
             return;
         }
 
-        String workerId = UUID.randomUUID().toString();
         Instant now = Instant.now();
+        if (!outboxRepository.hasActionableEvents(now)) {
+            return;
+        }
+
+        String workerId = UUID.randomUUID().toString();
         Instant leaseExpiry = now.plusSeconds(leaseSeconds);
 
         int claimedCount = outboxRepository.claimPendingEvents(workerId, now, leaseExpiry, batchSize);

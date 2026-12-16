@@ -183,10 +183,10 @@
         <!-- 6. Reviews & Ratings -->
         <a class="nav-link-custom" 
            [class.active]="activeNav === 'reviews'" 
-           (click)="activeNav = 'reviews'; isMobileSidebarOpen = false"
+           (click)="switchActiveNav('reviews')"
            title="Reviews & Ratings">
           <i class="fa-solid fa-star sidebar-icon"></i>
-          <span *ngIf="!isSidebarCollapsed">Reviews & Ratings</span>
+          <span *ngIf="!isSidebarCollapsed">Reviews &amp; Ratings</span>
         </a>
 
         <!-- 7. Settings (right after Reviews & Ratings) -->
@@ -979,11 +979,24 @@
                       <span>{{ (h.status || 'Active') | titlecase }}</span>
                     </span>
 
-                    <!-- Rating Badge Overlay (Top Right) -->
-                    <span class="property-rating-badge shadow-sm rounded-pill px-2.5 py-1.5 d-inline-flex align-items-center gap-1 fw-bold">
-                      <i class="fa-solid fa-star" style="color: #eab308; font-size: 0.78rem;"></i>
-                      <span>{{ formatRating(h.starRating) }}</span>
+                    <!-- Guest Rating Overlay (Top Right — real guest score or neutral New badge, never synthetic) -->
+                    <span *ngIf="hasPropertyGuestReviews(h.id); else propertyUnreviewedBadge"
+                          class="property-rating-badge property-guest-rating-badge shadow-sm rounded-pill px-2.5 py-1.5 d-inline-flex align-items-center gap-1.5 fw-bold"
+                          title="Verified guest rating">
+                      <span class="badge bg-info text-white rounded-pill px-1.5 py-0.5" style="font-size: 0.72rem; background-color: #0891b2 !important;">
+                        {{ formatGuestRatingScore(h.id) }}/5
+                      </span>
+                      <span class="text-secondary fw-semibold" style="font-size: 0.74rem;">
+                        ({{ getPropertyGuestReviewSummary(h.id)?.reviewCount }})
+                      </span>
                     </span>
+                    <ng-template #propertyUnreviewedBadge>
+                      <span class="property-rating-badge property-unreviewed-badge shadow-sm rounded-pill px-2.5 py-1.5 d-inline-flex align-items-center fw-semibold text-secondary"
+                            title="No verified guest reviews yet"
+                            style="font-size: 0.74rem;">
+                        New &middot; No reviews
+                      </span>
+                    </ng-template>
 
                     <!-- Carousel Dots Overlay (Bottom Center) -->
                     <div class="property-dots-wrap position-absolute bottom-0 start-50 translate-middle-x pb-2 d-flex gap-1.5 align-items-center">
@@ -997,10 +1010,15 @@
                   <!-- Card Body Content -->
                   <div class="p-3.5 p-md-4 d-flex flex-column flex-grow-1">
 
-                    <!-- Property Name -->
-                    <h5 class="fw-bold text-dark mb-1 text-truncate" [title]="h.name" style="font-size: 1.15rem; letter-spacing: -0.01em;">
-                      {{ h.name }}
-                    </h5>
+                    <!-- Property Name & Official Star Category -->
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+                      <h5 class="fw-bold text-dark mb-0 text-truncate" [title]="h.name" style="font-size: 1.15rem; letter-spacing: -0.01em;">
+                        {{ h.name }}
+                      </h5>
+                      <span *ngIf="h.starRating" class="property-tier-chip flex-shrink-0" title="Official hotel star classification">
+                        <i class="fa-solid fa-award me-1" aria-hidden="true"></i>{{ h.starRating }}-Star Category
+                      </span>
+                    </div>
 
                     <!-- Location -->
                     <div class="d-flex align-items-center gap-1.5 text-secondary small mb-2 text-truncate" [title]="formatPropertyLocation(h)">
@@ -1102,6 +1120,12 @@
                                   (click)="handleAddRoom(h)">
                             <i class="fa-solid fa-plus text-muted" style="width: 16px;"></i>
                             <span>Add Room</span>
+                          </button>
+                          <button type="button"
+                                  class="dropdown-item py-2 px-3 d-flex align-items-center gap-2 text-dark small fw-medium"
+                                  (click)="viewPropertyReviews(h, $event)">
+                            <i class="fa-regular fa-comment-dots text-info" style="width: 16px;"></i>
+                            <span>Guest Reviews ({{ getPropertyGuestReviewSummary(h.id)?.reviewCount || 0 }})</span>
                           </button>
                         </div>
                       </div>
@@ -9601,47 +9625,294 @@
 
       <!-- ==================== TAB: REVIEWS & RATINGS ==================== -->
       <div *ngIf="activeNav === 'reviews'">
-        <div class="mb-4">
-          <h3 class="fw-bold text-dark mb-1">Guest Reviews &amp; Ratings</h3>
-          <p class="text-muted small mb-0">Customer feedback and ratings for {{ selectedHotel?.name || 'your properties' }}</p>
+        <!-- Header & Multi-Hotel Scope Controls -->
+        <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3 mb-4">
+          <div>
+            <h3 class="fw-bold text-dark mb-1">Guest Reviews &amp; Ratings</h3>
+            <p class="text-muted small mb-0" *ngIf="selectedReviewHotelId === 'ALL'">
+              Verified guest feedback across all {{ myHotels.length }} {{ myHotels.length === 1 ? 'property' : 'properties' }} registered under your account.
+            </p>
+            <p class="text-muted small mb-0" *ngIf="selectedReviewHotelId !== 'ALL'">
+              Viewing guest reviews for
+              <span class="fw-semibold text-dark">{{ activeReviewScopeHotel?.name || 'selected property' }}</span>
+              <span *ngIf="activeReviewScopeHotel?.city"> ({{ activeReviewScopeHotel.city }})</span>
+            </p>
+          </div>
+
+          <div *ngIf="myHotels.length > 0" class="d-flex flex-wrap align-items-center gap-2">
+            <select class="form-select form-select-sm rounded-3 fw-semibold text-dark bg-white review-scope-select"
+                    [ngModel]="selectedReviewHotelId"
+                    (ngModelChange)="selectReviewScopeHotel($event === 'ALL' ? 'ALL' : +$event)"
+                    aria-label="Filter reviews by hotel property">
+              <option value="ALL">All My Properties ({{ myHotels.length }})</option>
+              <option *ngFor="let h of myHotels" [value]="h.id">
+                {{ h.name }}{{ h.city ? ' — ' + h.city : '' }} ({{ getPropertyGuestReviewSummary(h.id)?.reviewCount || 0 }})
+              </option>
+            </select>
+
+            <button type="button"
+                    class="btn btn-outline-secondary btn-sm rounded-3 d-inline-flex align-items-center gap-1.5 fw-semibold"
+                    (click)="loadPartnerHotelReviews(true)"
+                    [disabled]="isLoadingPartnerReviews">
+              <i class="fa-solid fa-rotate" [class.fa-spin]="isLoadingPartnerReviews"></i>
+              <span>Refresh</span>
+            </button>
+          </div>
         </div>
 
-        <div class="row g-4">
-          <div class="col-md-4">
-            <div class="content-card text-center p-4">
-              <h1 class="display-3 fw-bold text-warning mb-0">4.8</h1>
-              <div class="text-warning fs-5 mb-2">
-                <i class="fa-solid fa-star"></i>
-                <i class="fa-solid fa-star"></i>
-                <i class="fa-solid fa-star"></i>
-                <i class="fa-solid fa-star"></i>
-                <i class="fa-solid fa-star-half-stroke"></i>
-              </div>
-              <p class="text-muted small mb-0">Based on verified guest stays</p>
-            </div>
+        <!-- Empty State: No Hotels Registered -->
+        <div *ngIf="myHotels.length === 0 && !isLoading" class="content-card text-center p-5">
+          <div class="rounded-circle d-inline-flex align-items-center justify-content-center mb-3"
+               style="width: 60px; height: 60px; background-color: #ECFEFF; color: #0891B2;">
+            <i class="fa-solid fa-hotel fs-4"></i>
           </div>
-          <div class="col-md-8">
-            <div class="content-card">
-              <h5 class="fw-bold mb-3">Recent Guest Feedback</h5>
-              <div class="border-bottom pb-3 mb-3">
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <span class="fw-bold text-dark">Rahul Mehta</span>
-                  <span class="badge bg-warning text-dark"><i class="fa-solid fa-star me-1"></i>5.0</span>
-                </div>
-                <p class="text-muted small mb-1">Exceptional stay! The check-in was seamless, staff was very accommodating, and room cleanliness exceeded expectations.</p>
-                <small class="text-muted">Stayed on Nov 5, 2026</small>
-              </div>
-              <div>
-                <div class="d-flex justify-content-between align-items-center mb-1">
-                  <span class="fw-bold text-dark">Priya Sharma</span>
-                  <span class="badge bg-warning text-dark"><i class="fa-solid fa-star me-1"></i>4.5</span>
-                </div>
-                <p class="text-muted small mb-1">Great amenities and convenient location. High-speed Wi-Fi worked great for remote work.</p>
-                <small class="text-muted">Stayed on Nov 3, 2026</small>
-              </div>
-            </div>
-          </div>
+          <h5 class="fw-bold text-dark mb-1">No Hotel Properties Registered</h5>
+          <p class="text-muted small mx-auto mb-3" style="max-width: 440px;">
+            Register and publish a hotel property to start collecting verified guest stays and reviews.
+          </p>
+          <button type="button" class="btn btn-info text-white rounded-3 px-4 fw-semibold" (click)="openAddHotelModal()">
+            <i class="fa-solid fa-plus me-1"></i> Register Property
+          </button>
         </div>
+
+        <!-- Partner Has >= 1 Hotel -->
+        <ng-container *ngIf="myHotels.length > 0">
+          <!-- Multi-Hotel Per-Property Rating Breakdown Strip -->
+          <div *ngIf="myHotels.length > 1" class="mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <span class="text-uppercase text-muted fw-bold" style="font-size: 0.72rem; letter-spacing: 0.05em;">
+                Rating Breakdown by Property
+              </span>
+              <button *ngIf="selectedReviewHotelId !== 'ALL'"
+                      type="button"
+                      class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold text-info"
+                      (click)="selectReviewScopeHotel('ALL')">
+                Show All Properties
+              </button>
+            </div>
+            <div class="partner-property-strip">
+              <button type="button"
+                      class="partner-property-pill-card text-start"
+                      [class.active]="selectedReviewHotelId === 'ALL'"
+                      (click)="selectReviewScopeHotel('ALL')">
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                  <span class="fw-bold text-dark small">All Properties Portfolio</span>
+                  <span class="badge bg-info-subtle text-info rounded-pill" style="font-size: 0.7rem;">
+                    {{ myHotels.length }} hotels
+                  </span>
+                </div>
+                <div class="text-muted" style="font-size: 0.76rem;">
+                  {{ partnerHotelReviews.length }} total {{ partnerHotelReviews.length === 1 ? 'review' : 'reviews' }}
+                </div>
+              </button>
+
+              <button *ngFor="let card of partnerHotelSummaryCards"
+                      type="button"
+                      class="partner-property-pill-card text-start"
+                      [class.active]="selectedReviewHotelId === card.hotel.id"
+                      (click)="selectReviewScopeHotel(card.hotel.id)">
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                  <span class="fw-bold text-dark small text-truncate" [title]="card.hotel.name">{{ card.hotel.name }}</span>
+                  <span *ngIf="card.hotel.starRating" class="property-tier-chip flex-shrink-0">
+                    {{ card.hotel.starRating }}-Star
+                  </span>
+                </div>
+                <div class="d-flex align-items-center justify-content-between gap-2">
+                  <span class="text-muted text-truncate" style="font-size: 0.75rem;">
+                    {{ card.hotel.city || 'Location N/A' }}
+                  </span>
+                  <span *ngIf="card.reviewCount > 0 && card.averageRating !== null"
+                        class="fw-bold text-info flex-shrink-0" style="font-size: 0.78rem;">
+                    {{ card.averageRating.toFixed(1) }}/5 ({{ card.reviewCount }})
+                  </span>
+                  <span *ngIf="card.reviewCount === 0"
+                        class="text-muted flex-shrink-0" style="font-size: 0.73rem;">
+                    No reviews yet
+                  </span>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Error Alert -->
+          <div *ngIf="partnerReviewsError" class="alert alert-danger rounded-4 d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+            <div class="small fw-medium">
+              <i class="fa-solid fa-triangle-exclamation me-2"></i>{{ partnerReviewsError }}
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-danger rounded-3 fw-semibold" (click)="loadPartnerHotelReviews(true)">
+              Retry
+            </button>
+          </div>
+
+          <!-- Loading Skeleton -->
+          <div *ngIf="isLoadingPartnerReviews && !partnerReviewsLoaded" class="content-card p-5 text-center">
+            <div class="spinner-border text-info mb-3" role="status"></div>
+            <p class="text-muted small mb-0">Loading verified guest feedback across your properties...</p>
+          </div>
+
+          <!-- Main Two-Column Review Workspace -->
+          <div *ngIf="!isLoadingPartnerReviews || partnerReviewsLoaded" class="row g-4 align-items-start">
+            <!-- Left Column: Overall Score & Star Distribution -->
+            <div class="col-lg-4">
+              <div class="content-card p-4">
+                <div class="text-center pb-3 mb-3 border-bottom">
+                  <ng-container *ngIf="scopedReviewSummary.reviewCount > 0 && scopedReviewSummary.averageRating !== null; else noScopedScoreTpl">
+                    <div class="d-inline-flex align-items-baseline gap-1 mb-1">
+                      <span class="display-4 fw-bold text-dark">{{ scopedReviewSummary.averageRating.toFixed(1) }}</span>
+                      <span class="text-muted fw-semibold">/ 5</span>
+                    </div>
+                    <div class="text-warning fs-6 mb-2">
+                      <i *ngFor="let s of [1,2,3,4,5]"
+                         class="fa-star mx-0.5"
+                         [class.fa-solid]="s <= roundedScopedAverage"
+                         [class.fa-regular]="s > roundedScopedAverage"></i>
+                    </div>
+                    <p class="text-muted small mb-2">
+                      Based on <strong>{{ scopedReviewSummary.reviewCount }}</strong>
+                      {{ scopedReviewSummary.reviewCount === 1 ? 'guest review' : 'guest reviews' }}
+                    </p>
+                    <span *ngIf="scopedReviewSummary.verifiedCount > 0"
+                          class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2.5 py-1 fw-semibold"
+                          style="font-size: 0.72rem;">
+                      <i class="fa-solid fa-circle-check me-1"></i>
+                      {{ scopedReviewSummary.verifiedPercent }}% Verified Stays
+                    </span>
+                  </ng-container>
+                  <ng-template #noScopedScoreTpl>
+                    <div class="rounded-circle d-inline-flex align-items-center justify-content-center mb-2"
+                         style="width: 52px; height: 52px; background: #F1F5F9; color: #64748B;">
+                      <i class="fa-regular fa-comment-dots fs-4"></i>
+                    </div>
+                    <h5 class="fw-bold text-dark mb-1">No Guest Reviews Yet</h5>
+                    <p class="text-muted small mb-0">
+                      Guest ratings will appear here automatically once guests review completed stays.
+                    </p>
+                  </ng-template>
+                </div>
+
+                <!-- 5 to 1 Star Distribution -->
+                <div class="d-flex flex-column gap-2">
+                  <div *ngFor="let row of scopedRatingBreakdown" class="d-flex align-items-center gap-2 small">
+                    <span class="text-muted fw-semibold text-nowrap" style="width: 34px;">{{ row.star }} ★</span>
+                    <div class="progress flex-grow-1" style="height: 8px; background-color: #E2E8F0; border-radius: 999px;">
+                      <div class="progress-bar"
+                           role="progressbar"
+                           [style.width.%]="row.percent"
+                           style="background-color: #0891B2; border-radius: 999px;"
+                           [attr.aria-valuenow]="row.percent"
+                           aria-valuemin="0"
+                           aria-valuemax="100"></div>
+                    </div>
+                    <span class="text-muted text-end fw-semibold" style="width: 28px; font-size: 0.76rem;">{{ row.count }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Column: Search/Filter Bar + Guest Feedback Feed -->
+            <div class="col-lg-8">
+              <div class="content-card p-4">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                  <h5 class="fw-bold text-dark mb-0">
+                    Guest Feedback ({{ filteredPartnerReviews.length }})
+                  </h5>
+                  <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Filter reviews by rating">
+                      <button type="button" class="btn" [ngClass]="reviewRatingFilter === 'ALL' ? 'btn-info text-white' : 'btn-outline-secondary'" (click)="reviewRatingFilter = 'ALL'">All</button>
+                      <button type="button" class="btn" [ngClass]="reviewRatingFilter === '5' ? 'btn-info text-white' : 'btn-outline-secondary'" (click)="reviewRatingFilter = '5'">5★</button>
+                      <button type="button" class="btn" [ngClass]="reviewRatingFilter === '4' ? 'btn-info text-white' : 'btn-outline-secondary'" (click)="reviewRatingFilter = '4'">4★</button>
+                      <button type="button" class="btn" [ngClass]="reviewRatingFilter === '3' ? 'btn-info text-white' : 'btn-outline-secondary'" (click)="reviewRatingFilter = '3'">3★</button>
+                      <button type="button" class="btn" [ngClass]="reviewRatingFilter === 'LOW' ? 'btn-info text-white' : 'btn-outline-secondary'" (click)="reviewRatingFilter = 'LOW'">1–2★</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Search + Sort Toolbar -->
+                <div class="row g-2 mb-3">
+                  <div class="col-sm-8">
+                    <div class="input-group input-group-sm">
+                      <span class="input-group-text bg-white border-end-0 text-muted">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                      </span>
+                      <input type="text"
+                             class="form-control border-start-0"
+                             placeholder="Search guest name, comment, or hotel..."
+                             [(ngModel)]="reviewSearchQuery">
+                    </div>
+                  </div>
+                  <div class="col-sm-4">
+                    <select class="form-select form-select-sm fw-semibold text-dark" [(ngModel)]="reviewSortBy" aria-label="Sort guest reviews">
+                      <option value="newest">Newest First</option>
+                      <option value="highest">Highest Rated</option>
+                      <option value="lowest">Lowest Rated</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Empty Feed State -->
+                <div *ngIf="filteredPartnerReviews.length === 0" class="text-center py-5 border rounded-4 bg-light-subtle">
+                  <i class="fa-regular fa-comments text-muted fs-2 mb-2 d-block"></i>
+                  <h6 class="fw-bold text-dark mb-1">
+                    {{ reviewsInSelectedPropertyScope.length === 0 ? 'No guest reviews received yet' : 'No reviews match your filters' }}
+                  </h6>
+                  <p class="text-muted small mb-3 mx-auto" style="max-width: 400px;">
+                    {{ reviewsInSelectedPropertyScope.length === 0
+                      ? 'Verified guests can leave a review from My Bookings once their stay checkout date has passed.'
+                      : 'Try clearing the rating filter or search term to inspect all guest feedback.' }}
+                  </p>
+                  <button *ngIf="hasActiveReviewFilters()"
+                          type="button"
+                          class="btn btn-sm btn-outline-info rounded-3 fw-semibold"
+                          (click)="clearReviewFilters()">
+                    Reset Filters
+                  </button>
+                </div>
+
+                <!-- Review Cards List -->
+                <div *ngIf="filteredPartnerReviews.length > 0" class="partner-reviews-feed d-flex flex-column gap-3">
+                  <div *ngFor="let rev of filteredPartnerReviews" class="partner-review-item p-3 rounded-4 border bg-white">
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                      <div class="d-flex align-items-center gap-2.5">
+                        <div class="review-guest-avatar">
+                          {{ (rev.customerName || 'G').charAt(0) | uppercase }}
+                        </div>
+                        <div>
+                          <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span class="fw-bold text-dark small">{{ rev.customerName || 'Verified Guest' }}</span>
+                            <span *ngIf="rev.verifiedTrip"
+                                  class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0.5 fw-semibold"
+                                  style="font-size: 0.68rem;">
+                              <i class="fa-solid fa-circle-check me-1"></i>Verified Stay
+                            </span>
+                            <span *ngIf="selectedReviewHotelId === 'ALL' && myHotels.length > 1"
+                                  class="badge bg-info-subtle text-info border border-info-subtle rounded-pill px-2 py-0.5 fw-semibold"
+                                  style="font-size: 0.7rem;">
+                              <i class="fa-solid fa-hotel me-1"></i>{{ resolveReviewHotelName(rev) }}
+                              <ng-container *ngIf="resolveReviewHotelCity(rev)"> &bull; {{ resolveReviewHotelCity(rev) }}</ng-container>
+                            </span>
+                          </div>
+                          <small class="text-muted" style="font-size: 0.75rem;">
+                            {{ rev.createdAt | date:'mediumDate' }}
+                            <span *ngIf="rev.updatedAt && rev.updatedAt !== rev.createdAt"> &bull; Edited</span>
+                          </small>
+                        </div>
+                      </div>
+
+                      <div class="d-inline-flex align-items-center gap-1 bg-light border rounded-pill px-2.5 py-1">
+                        <span class="fw-bold text-dark small">{{ rev.rating }}.0</span>
+                        <i class="fa-solid fa-star text-warning" style="font-size: 0.75rem;"></i>
+                      </div>
+                    </div>
+
+                    <p class="text-secondary small mb-0" style="line-height: 1.55;">
+                      {{ rev.comment || 'No written comment provided.' }}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </ng-container>
       </div>
 
       <!-- ==================== TAB: SETTINGS ==================== -->

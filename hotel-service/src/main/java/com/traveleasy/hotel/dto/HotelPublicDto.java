@@ -28,6 +28,8 @@ public class HotelPublicDto {
     private Double minTotalPricePerRoomForStay;
     private Long selectedRoomTypeId;
     private String propertyType;
+    private Double guestRating;
+    private Integer reviewCount;
 
     public static HotelPublicDto fromEntity(HotelProperty property) {
         if (property == null) {

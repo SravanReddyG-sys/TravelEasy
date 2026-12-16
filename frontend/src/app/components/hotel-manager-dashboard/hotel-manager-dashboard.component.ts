@@ -6,6 +6,7 @@ import { Subscription, Subject, forkJoin, of } from 'rxjs';
 import { catchError, map, switchMap, takeUntil } from 'rxjs/operators';
 import { AuthService } from '../../services/auth.service';
 import { HotelService, HotelInventorySummary } from '../../services/hotel.service';
+import { ReviewService, PublicServiceReviewItem, ServiceRatingSummaryItem } from '../../services/review.service';
 import { Hotel, HotelRoom, HotelImage, HotelStep1Request, HotelStep1Response, HotelStep2Request, HotelStep2Response, HotelStep3Request, HotelStep3Response, HotelStep4Request, HotelStep4Response, HotelStep5SubmitRequest, HotelStep5Response, HotelReservationDetailResponse, PaymentTransactionDto, RoomTypeCreateRequest, RoomTypeDto } from '../../models/hotel.model';
 import { BookingService, HotelRevenueReportResponse } from '../../services/booking.service';
 import { NotificationService } from '../../services/notification.service';
@@ -514,6 +515,17 @@ export class HotelManagerDashboardComponent implements OnInit, OnDestroy {
   // Data State
   myHotels: any[] = [];
 
+  // ==================== GUEST REVIEWS & RATINGS (PARTNER PORTFOLIO) STATE ====================
+  hotelReviewSummariesMap: Map<number, ServiceRatingSummaryItem> = new Map();
+  partnerHotelReviews: PublicServiceReviewItem[] = [];
+  isLoadingPartnerReviews: boolean = false;
+  partnerReviewsLoaded: boolean = false;
+  partnerReviewsError: string | null = null;
+  selectedReviewHotelId: number | 'ALL' = 'ALL';
+  reviewRatingFilter: 'ALL' | '5' | '4' | '3' | 'LOW' = 'ALL';
+  reviewSearchQuery: string = '';
+  reviewSortBy: 'newest' | 'highest' | 'lowest' = 'newest';
+
   // ==================== MY PROPERTIES (WP REDESIGN) STATE ====================
   propertySearchQuery: string = '';
   propertyStatusFilter: string = 'ALL';
@@ -961,6 +973,7 @@ export class HotelManagerDashboardComponent implements OnInit, OnDestroy {
     private hotelService: HotelService,
     private bookingService: BookingService,
     private notificationService: NotificationService,
+    private reviewService: ReviewService,
     private router: Router
   ) {}
 
@@ -1197,6 +1210,9 @@ export class HotelManagerDashboardComponent implements OnInit, OnDestroy {
     if (nav === 'properties' && this.myHotels.length > 0 && this.propertyStatsMap.size === 0) {
       this.loadAllPropertiesStats();
     }
+    if (nav === 'reviews' && this.myHotels.length > 0 && !this.partnerReviewsLoaded && !this.isLoadingPartnerReviews) {
+      this.loadPartnerHotelReviews();
+    }
   }
 
   private initDashboardDataStream(): void {
@@ -1307,6 +1323,16 @@ export class HotelManagerDashboardComponent implements OnInit, OnDestroy {
     this.hotelService.getHotelsByManager(this.currentUser.id).subscribe({
       next: (hotels) => {
         this.myHotels = hotels || [];
+        if (this.myHotels.length > 0) {
+          this.loadPartnerHotelReviewSummaries();
+          if (this.activeNav === 'reviews') {
+            this.loadPartnerHotelReviews();
+          }
+        } else {
+          this.hotelReviewSummariesMap.clear();
+          this.partnerHotelReviews = [];
+          this.partnerReviewsLoaded = false;
+        }
         if (this.activeNav === 'properties' && this.myHotels.length > 0) {
           this.loadAllPropertiesStats();
         }
@@ -4457,6 +4483,7 @@ export class HotelManagerDashboardComponent implements OnInit, OnDestroy {
       case 'INITIATED': return 'badge-status-pending';
       case 'CHECKED_IN': return 'badge-status-checkedin';
       case 'CHECKED_OUT': return 'badge-status-checkedout';
+      case 'COMPLETED': return 'badge-status-checkedout';
       case 'CANCELLED': return 'badge-status-cancelled';
       case 'NO_SHOW': return 'badge-status-noshow';
       default: return 'badge-status-checkedout';
@@ -4469,6 +4496,7 @@ export class HotelManagerDashboardComponent implements OnInit, OnDestroy {
       case 'PENDING_PAYMENT': return 'Pending Payment';
       case 'CHECKED_IN': return 'Checked In';
       case 'CHECKED_OUT': return 'Checked Out';
+      case 'COMPLETED': return 'Completed';
       case 'CANCELLED': return 'Cancelled';
       case 'NO_SHOW': return 'No Show';
       default: return status || 'Unknown';
@@ -4591,11 +4619,258 @@ export class HotelManagerDashboardComponent implements OnInit, OnDestroy {
     return parts.length > 0 ? parts.join(', ') : (h.city || 'Location not specified');
   }
 
-  formatRating(starRating: any): string {
-    if (starRating === undefined || starRating === null) return '4.0';
-    const num = Number(starRating);
-    if (isNaN(num)) return '4.0';
-    return num.toFixed(1);
+  // ==================== GUEST REVIEWS & RATINGS (MULTI-HOTEL) HELPERS ====================
+
+  loadPartnerHotelReviewSummaries(): void {
+    const ids = (this.myHotels || []).map(h => Number(h.id)).filter(id => id > 0);
+    if (ids.length === 0) {
+      this.hotelReviewSummariesMap.clear();
+      return;
+    }
+
+    this.reviewService.getHotelBatchSummaries(ids)
+      .pipe(takeUntil(this.destroy$))
+      .subscribe((summaryRecord) => {
+        this.hotelReviewSummariesMap.clear();
+        Object.entries(summaryRecord || {}).forEach(([idStr, item]) => {
+          const hotelId = Number(idStr);
+          if (hotelId > 0 && item && Number(item.reviewCount) > 0) {
+            this.hotelReviewSummariesMap.set(hotelId, item);
+          }
+        });
+      });
+  }
+
+  loadPartnerHotelReviews(forceReload: boolean = false): void {
+    if (!this.myHotels || this.myHotels.length === 0) {
+      this.partnerHotelReviews = [];
+      this.hotelReviewSummariesMap.clear();
+      this.partnerReviewsLoaded = true;
+      return;
+    }
+    if (this.isLoadingPartnerReviews) {
+      return;
+    }
+    if (this.partnerReviewsLoaded && !forceReload) {
+      return;
+    }
+
+    const ids = this.myHotels.map(h => Number(h.id)).filter(id => id > 0);
+    if (ids.length === 0) {
+      this.partnerHotelReviews = [];
+      this.partnerReviewsLoaded = true;
+      return;
+    }
+
+    this.isLoadingPartnerReviews = true;
+    this.partnerReviewsError = null;
+
+    forkJoin({
+      summaries: this.reviewService.getHotelBatchSummaries(ids),
+      reviews: this.reviewService.getHotelReviewsByIds(ids)
+    })
+      .pipe(takeUntil(this.destroy$))
+      .subscribe({
+        next: ({ summaries, reviews }) => {
+          this.hotelReviewSummariesMap.clear();
+          Object.entries(summaries || {}).forEach(([idStr, item]) => {
+            const hotelId = Number(idStr);
+            if (hotelId > 0 && item && Number(item.reviewCount) > 0) {
+              this.hotelReviewSummariesMap.set(hotelId, item);
+            }
+          });
+          this.partnerHotelReviews = Array.isArray(reviews) ? reviews : [];
+          this.partnerReviewsLoaded = true;
+          this.isLoadingPartnerReviews = false;
+        },
+        error: () => {
+          this.partnerReviewsError = 'Unable to load guest reviews right now. Please try again.';
+          this.isLoadingPartnerReviews = false;
+        }
+      });
+  }
+
+  getPropertyGuestReviewSummary(hotelId: number): ServiceRatingSummaryItem | null {
+    const summary = this.hotelReviewSummariesMap.get(Number(hotelId));
+    if (summary && Number(summary.reviewCount) > 0 && Number(summary.averageRating) > 0) {
+      return summary;
+    }
+    return null;
+  }
+
+  hasPropertyGuestReviews(hotelId: number): boolean {
+    return this.getPropertyGuestReviewSummary(hotelId) !== null;
+  }
+
+  formatGuestRatingScore(hotelId: number): string {
+    const summary = this.getPropertyGuestReviewSummary(hotelId);
+    return summary ? Number(summary.averageRating).toFixed(1) : '0.0';
+  }
+
+  viewPropertyReviews(hotel: any, event?: Event): void {
+    if (event) {
+      event.stopPropagation();
+    }
+    if (!hotel || hotel.id == null) return;
+    this.activePropertyMenuId = null;
+    this.selectedReviewHotelId = Number(hotel.id);
+    this.reviewRatingFilter = 'ALL';
+    this.reviewSearchQuery = '';
+    this.switchActiveNav('reviews');
+    this.loadPartnerHotelReviews(!this.partnerReviewsLoaded);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  selectReviewScopeHotel(hotelId: number | 'ALL'): void {
+    this.selectedReviewHotelId = hotelId === 'ALL' ? 'ALL' : Number(hotelId);
+  }
+
+  get activeReviewScopeHotel(): any | null {
+    if (this.selectedReviewHotelId === 'ALL') return null;
+    return (this.myHotels || []).find(h => Number(h.id) === Number(this.selectedReviewHotelId)) || null;
+  }
+
+  get reviewsInSelectedPropertyScope(): PublicServiceReviewItem[] {
+    const ownedIds = new Set((this.myHotels || []).map(h => Number(h.id)));
+    return (this.partnerHotelReviews || []).filter(r => {
+      const sid = Number(r.serviceId);
+      if (!ownedIds.has(sid)) return false;
+      if (this.selectedReviewHotelId !== 'ALL') {
+        return sid === Number(this.selectedReviewHotelId);
+      }
+      return true;
+    });
+  }
+
+  get scopedReviewSummary(): {
+    averageRating: number | null;
+    reviewCount: number;
+    verifiedCount: number;
+    verifiedPercent: number;
+  } {
+    const scoped = this.reviewsInSelectedPropertyScope;
+    if (scoped.length > 0) {
+      const totalSum = scoped.reduce((acc, r) => acc + Number(r.rating || 0), 0);
+      const verifiedCount = scoped.filter(r => !!r.verifiedTrip).length;
+      const avg = Math.round((totalSum / scoped.length) * 10) / 10;
+      return {
+        averageRating: avg,
+        reviewCount: scoped.length,
+        verifiedCount,
+        verifiedPercent: Math.round((verifiedCount / scoped.length) * 100)
+      };
+    }
+
+    if (this.selectedReviewHotelId !== 'ALL') {
+      const s = this.getPropertyGuestReviewSummary(Number(this.selectedReviewHotelId));
+      return {
+        averageRating: s ? Number(s.averageRating) : null,
+        reviewCount: s ? Number(s.reviewCount) : 0,
+        verifiedCount: 0,
+        verifiedPercent: 0
+      };
+    }
+
+    return {
+      averageRating: null,
+      reviewCount: 0,
+      verifiedCount: 0,
+      verifiedPercent: 0
+    };
+  }
+
+  get scopedRatingBreakdown(): Array<{ star: number; count: number; percent: number }> {
+    const scoped = this.reviewsInSelectedPropertyScope;
+    const total = scoped.length;
+    return [5, 4, 3, 2, 1].map(star => {
+      const count = scoped.filter(r => Math.round(Number(r.rating || 0)) === star).length;
+      const percent = total > 0 ? Math.round((count / total) * 100) : 0;
+      return { star, count, percent };
+    });
+  }
+
+  get partnerHotelSummaryCards(): Array<{ hotel: any; averageRating: number | null; reviewCount: number }> {
+    return (this.myHotels || []).map(hotel => {
+      const summary = this.getPropertyGuestReviewSummary(Number(hotel.id));
+      return {
+        hotel,
+        averageRating: summary ? Number(summary.averageRating) : null,
+        reviewCount: summary ? Number(summary.reviewCount) : 0
+      };
+    });
+  }
+
+  get filteredPartnerReviews(): PublicServiceReviewItem[] {
+    let list = [...this.reviewsInSelectedPropertyScope];
+
+    if (this.reviewRatingFilter === '5') {
+      list = list.filter(r => Number(r.rating) === 5);
+    } else if (this.reviewRatingFilter === '4') {
+      list = list.filter(r => Number(r.rating) === 4);
+    } else if (this.reviewRatingFilter === '3') {
+      list = list.filter(r => Number(r.rating) === 3);
+    } else if (this.reviewRatingFilter === 'LOW') {
+      list = list.filter(r => Number(r.rating) <= 2);
+    }
+
+    const q = (this.reviewSearchQuery || '').trim().toLowerCase();
+    if (q) {
+      list = list.filter(r => {
+        const hotelName = this.resolveReviewHotelName(r).toLowerCase();
+        const hotelCity = this.resolveReviewHotelCity(r).toLowerCase();
+        const guest = (r.customerName || '').toLowerCase();
+        const comment = (r.comment || '').toLowerCase();
+        return hotelName.includes(q) || hotelCity.includes(q) || guest.includes(q) || comment.includes(q);
+      });
+    }
+
+    if (this.reviewSortBy === 'highest') {
+      list.sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0)
+        || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    } else if (this.reviewSortBy === 'lowest') {
+      list.sort((a, b) => Number(a.rating || 0) - Number(b.rating || 0)
+        || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    } else {
+      list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+
+    return list;
+  }
+
+  hasActiveReviewFilters(): boolean {
+    return this.selectedReviewHotelId !== 'ALL'
+      || this.reviewRatingFilter !== 'ALL'
+      || (this.reviewSearchQuery || '').trim().length > 0
+      || this.reviewSortBy !== 'newest';
+  }
+
+  clearReviewFilters(): void {
+    this.selectedReviewHotelId = 'ALL';
+    this.reviewRatingFilter = 'ALL';
+    this.reviewSearchQuery = '';
+    this.reviewSortBy = 'newest';
+  }
+
+  resolveReviewHotelName(review: PublicServiceReviewItem): string {
+    const matched = (this.myHotels || []).find(h => Number(h.id) === Number(review?.serviceId));
+    if (matched?.name) return matched.name;
+    if (review?.serviceTitle) return review.serviceTitle;
+    return `Property #${review?.serviceId ?? ''}`.trim();
+  }
+
+  resolveReviewHotelCity(review: PublicServiceReviewItem): string {
+    const matched = (this.myHotels || []).find(h => Number(h.id) === Number(review?.serviceId));
+    return matched?.city || '';
+  }
+
+  getStarArray(rating: number): number[] {
+    const count = Math.max(0, Math.min(5, Math.round(Number(rating || 0))));
+    return Array.from({ length: count }, (_, i) => i + 1);
+  }
+
+  get roundedScopedAverage(): number {
+    const avg = this.scopedReviewSummary.averageRating;
+    return avg !== null ? Math.round(Number(avg)) : 0;
   }
 
   getPropertyAmenitiesList(h: any): { name: string, icon: string }[] {

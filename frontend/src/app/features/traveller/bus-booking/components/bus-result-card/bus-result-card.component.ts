@@ -25,10 +25,23 @@ import { formatClockTime } from '../../../../../shared/utils/traveller-profile.u
               
               <!-- Rating & Reviews -->
               <div class="d-flex align-items-center gap-2 mt-1">
-                <span class="badge bg-warning bg-opacity-25 text-dark fw-bold smaller py-1 px-2 rounded-2">
-                  ★ {{ busRating.rating }}
-                </span>
-                <span class="text-muted smaller">({{ busRating.reviews }} reviews)</span>
+                <button
+                  *ngIf="busRating.hasReviews; else unratedBusBadgeTpl"
+                  type="button"
+                  class="bus-rating-pill-btn"
+                  (click)="viewReviews.emit(bus)"
+                  [title]="'Read ' + busRating.reviews + ' verified passenger reviews'"
+                >
+                  <span class="badge bg-warning bg-opacity-25 text-dark fw-bold smaller py-1 px-2 rounded-2">
+                    ★ {{ busRating.rating }}
+                  </span>
+                  <span class="text-primary smaller fw-semibold ms-1">
+                    ({{ busRating.reviews }} {{ busRating.reviews === 1 ? 'review' : 'reviews' }})
+                  </span>
+                </button>
+                <ng-template #unratedBusBadgeTpl>
+                  <span class="bus-unrated-badge">New · No reviews yet</span>
+                </ng-template>
               </div>
 
               <!-- Registered Manufacturer & Model -->
@@ -290,6 +303,29 @@ import { formatClockTime } from '../../../../../shared/utils/traveller-profile.u
     .min-w-0 {
       min-width: 0;
     }
+    .bus-rating-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+    }
+    .bus-rating-pill-btn:hover .text-primary {
+      text-decoration: underline;
+    }
+    .bus-unrated-badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: #64748B;
+      background: #F1F5F9;
+      border: 1px solid #E2E8F0;
+      border-radius: 999px;
+      padding: 2px 10px;
+    }
   `]
 })
 export class BusResultCardComponent {
@@ -301,6 +337,7 @@ export class BusResultCardComponent {
 
   @Output() selectSeats = new EventEmitter<any>();
   @Output() saveToFavourites = new EventEmitter<any>();
+  @Output() viewReviews = new EventEmitter<any>();
 
   get operatorBusinessName(): string {
     return this.bus?.businessName || this.bus?.bus?.operatorName || this.bus?.operatorName || 'TravelEasy Partner';
@@ -356,14 +393,13 @@ export class BusResultCardComponent {
     return [];
   }
 
-  get busRating(): { rating: string | number; reviews: number } {
-    if (this.bus?.rating !== undefined && this.bus?.reviewCount !== undefined) {
-      return { rating: this.bus.rating, reviews: this.bus.reviewCount };
+  get busRating(): { rating: string; reviews: number; hasReviews: boolean } {
+    const count = Number(this.bus?.reviewCount || 0);
+    const avg = Number(this.bus?.rating || 0);
+    if (count > 0 && Number.isFinite(avg) && avg > 0) {
+      return { rating: avg.toFixed(1), reviews: count, hasReviews: true };
     }
-    const hash = Math.abs(((this.bus?.id || 1) * 31) % 100);
-    const rating = (4.0 + (hash % 10) / 10).toFixed(1);
-    const reviews = 45 + (hash * 3);
-    return { rating, reviews };
+    return { rating: '', reviews: 0, hasReviews: false };
   }
 
   get durationInfo(): { durationText: string; isNextDay: boolean } {

@@ -15,7 +15,12 @@ describe('HomeComponent', () => {
   let router: Router;
 
   let currentUserSubject: BehaviorSubject<User | null>;
-  let reviewServiceMock: { getFeaturedReviews: jasmine.Spy };
+  let reviewServiceMock: {
+    getFeaturedReviews: jasmine.Spy;
+    getMyReviews: jasmine.Spy;
+    submitReview: jasmine.Spy;
+    updateReview: jasmine.Spy;
+  };
   let busServiceMock: { getPublicDiscovery: jasmine.Spy };
   let hotelServiceMock: { getPublicSummary: jasmine.Spy };
   let authServiceMock: {
@@ -26,7 +31,31 @@ describe('HomeComponent', () => {
   beforeEach(async () => {
     currentUserSubject = new BehaviorSubject<User | null>(null);
     reviewServiceMock = {
-      getFeaturedReviews: jasmine.createSpy('getFeaturedReviews').and.returnValue(of([]))
+      getFeaturedReviews: jasmine.createSpy('getFeaturedReviews').and.returnValue(of([])),
+      getMyReviews: jasmine.createSpy('getMyReviews').and.returnValue(of([])),
+      submitReview: jasmine.createSpy('submitReview').and.returnValue(of({
+        id: 77,
+        customerId: 8,
+        customerName: 'Sravan',
+        serviceType: 'PLATFORM',
+        experienceCategory: 'OVERALL',
+        verifiedTrip: true,
+        rating: 5,
+        comment: 'Smooth platform!',
+        createdAt: '2026-12-16T16:00:00'
+      })),
+      updateReview: jasmine.createSpy('updateReview').and.returnValue(of({
+        id: 77,
+        customerId: 8,
+        customerName: 'Sravan',
+        serviceType: 'PLATFORM',
+        experienceCategory: 'UX',
+        verifiedTrip: true,
+        rating: 5,
+        comment: 'Updated feedback!',
+        createdAt: '2026-12-16T16:00:00',
+        updatedAt: '2026-12-16T16:30:00'
+      }))
     };
     busServiceMock = {
       getPublicDiscovery: jasmine.createSpy('getPublicDiscovery').and.returnValue(of(null))
@@ -203,5 +232,82 @@ describe('HomeComponent', () => {
     expect(links.some(href => href?.includes('/register/bus-operator'))).toBeTrue();
     expect(links.some(href => href?.includes('/register/hotel-partner'))).toBeTrue();
     expect(links.some(href => href?.includes('/login'))).toBeTrue();
+  });
+
+  it('should prompt guests cleanly when clicking Share Your Feedback from testimonials', () => {
+    component.openPlatformFeedback();
+
+    expect(component.showPlatformFeedbackModal).toBeFalse();
+    expect(component.platformFeedbackNotice?.type).toBe('info');
+    expect(component.platformFeedbackNotice?.message).toContain('Sign in with your Traveller account');
+  });
+
+  it('should allow signed-in ROLE_CUSTOMER travellers to submit and update platform feedback', () => {
+    currentUserSubject.next({
+      id: 8,
+      fullName: 'Sravan',
+      email: 'sravan@example.com',
+      role: 'ROLE_CUSTOMER'
+    });
+
+    component.openPlatformFeedback();
+    expect(component.showPlatformFeedbackModal).toBeTrue();
+
+    component.platformFeedbackRating = 5;
+    component.platformFeedbackComment = 'Smooth platform!';
+    component.submitPlatformFeedback();
+
+    expect(reviewServiceMock.submitReview).toHaveBeenCalledWith({
+      serviceType: 'PLATFORM',
+      experienceCategory: 'OVERALL',
+      rating: 5,
+      comment: 'Smooth platform!'
+    });
+    expect(component.showPlatformFeedbackModal).toBeFalse();
+    expect(component.myPlatformReview?.id).toBe(77);
+
+    // Editing existing platform feedback routes to PUT updateReview
+    component.openPlatformFeedback();
+    expect(component.platformFeedbackComment).toBe('Smooth platform!');
+    component.platformFeedbackCategory = 'UX';
+    component.platformFeedbackComment = 'Updated feedback!';
+    component.submitPlatformFeedback();
+
+    expect(reviewServiceMock.updateReview).toHaveBeenCalledWith(77, {
+      rating: 5,
+      comment: 'Updated feedback!',
+      experienceCategory: 'UX'
+    });
+  });
+
+  it('should map verified badge and contextLabel on live featured testimonials', () => {
+    reviewServiceMock.getFeaturedReviews.and.returnValue(of([
+      {
+        id: 8,
+        customerName: 'Sravan',
+        serviceType: 'HOTEL',
+        serviceTitle: 'GSR Grand Premium',
+        verifiedTrip: true,
+        rating: 5,
+        comment: 'Lovely stay!'
+      },
+      {
+        id: 7,
+        customerName: 'Asha',
+        serviceType: 'PLATFORM',
+        experienceCategory: 'PAYMENTS',
+        verifiedTrip: false,
+        rating: 5,
+        comment: 'Quick UPI checkout!'
+      }
+    ]));
+
+    component.ngOnInit();
+
+    expect(component.testimonials[0].verified).toBeTrue();
+    expect(component.testimonials[0].contextLabel).toBe('GSR Grand Premium');
+    expect(component.testimonials[1].verified).toBeFalse();
+    expect(component.testimonials[1].role).toBe('TravelEasy Member');
+    expect(component.testimonials[1].contextLabel).toBe('Payments & Checkout');
   });
 });

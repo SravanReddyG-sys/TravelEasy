@@ -11,6 +11,7 @@ import {
   parseBackendExpiresAtMs
 } from '../../../../shared/utils/hotel-payment.util';
 import { DEFAULT_HOTEL_PLACEHOLDER, resolveImageUrl } from '../../../../shared/utils/image-url.util';
+import { evaluateHotelBookingLifecycle } from './booking-lifecycle.util';
 import {
   HotelBookingCardViewModel,
   HotelBookingDetailsViewModel,
@@ -48,9 +49,9 @@ export const HOTEL_CANCELLATION_POLICY_RULES: ReadonlyArray<HotelCancellationPol
   },
   {
     windowLabel: 'On or after 14:00 IST on check-in day',
-    refundLabel: '0% Refund',
+    refundLabel: 'Unavailable',
     badgeTone: 'none',
-    description: 'No refund is applicable once standard check-in time (14:00 IST) on the check-in day has been reached.'
+    description: 'Cancellations are closed once standard check-in time (14:00 IST) on the check-in day has been reached.'
   }
 ];
 
@@ -418,23 +419,6 @@ export function buildHotelBookingCardViewModel(
   reservationDetails?: HotelReservationDetailResponse | null
 ): HotelBookingCardViewModel {
   const legacy = parseLegacyHotelDetails(rawBooking?.serviceTitle, rawBooking?.detailsJson);
-  const statusInfo = resolveHotelBookingStatusPresentation(
-    reservationDetails?.bookingStatus || rawBooking?.status
-  );
-
-  const hotelName = (
-    hotelDetails?.hotel?.name ||
-    reservationDetails?.hotel?.hotelName ||
-    legacy.hotelNameFromTitle ||
-    rawBooking?.serviceTitle ||
-    'Hotel Booking'
-  ).trim();
-
-  const locationText = formatConfirmedHotelLocation(
-    hotelDetails?.hotel?.address,
-    hotelDetails?.hotel?.city
-  );
-
   const checkInIso = (
     reservationDetails?.checkInDate ||
     rawBooking?.checkInDate ||
@@ -448,6 +432,23 @@ export function buildHotelBookingCardViewModel(
     legacy.checkOutRaw ||
     null
   )?.trim() || null;
+
+  const rawStatus = reservationDetails?.bookingStatus || rawBooking?.status;
+  const lifecycle = evaluateHotelBookingLifecycle(rawStatus, checkInIso, checkOutIso);
+  const statusInfo = resolveHotelBookingStatusPresentation(lifecycle.effectiveStatus);
+
+  const hotelName = (
+    hotelDetails?.hotel?.name ||
+    reservationDetails?.hotel?.hotelName ||
+    legacy.hotelNameFromTitle ||
+    rawBooking?.serviceTitle ||
+    'Hotel Booking'
+  ).trim();
+
+  const locationText = formatConfirmedHotelLocation(
+    hotelDetails?.hotel?.address,
+    hotelDetails?.hotel?.city
+  );
 
   const checkInDisplay = formatHotelCalendarDate(checkInIso);
   const checkOutDisplay = formatHotelCalendarDate(checkOutIso);
@@ -526,12 +527,15 @@ export function buildHotelBookingCardViewModel(
     status: statusInfo.status,
     statusDisplay: statusInfo.label,
     statusBadgeClass: statusInfo.badgeClass,
+    timeBadge: lifecycle.timeBadge,
     refundBadge,
     refundStatus: effectiveRefundStatus,
     refundId: rawBooking?.refundId || null,
     refundAmount: reservationDetails?.cancellation?.refundAmount ?? rawBooking?.refundAmount ?? null,
-    isCancellable: statusInfo.status === 'CONFIRMED',
-    isCompleted: statusInfo.status === 'COMPLETED' || statusInfo.status === 'CHECKED_OUT',
+    isCancellable: lifecycle.isCancellable,
+    isUpcoming: lifecycle.isUpcoming,
+    isOngoing: lifecycle.isOngoing,
+    isCompleted: lifecycle.isCompleted,
     isConfirmed: statusInfo.status === 'CONFIRMED',
     isEnriched: Boolean(hotelDetails || reservationDetails),
     rawBookingDate: rawBooking?.bookingDate,
@@ -887,6 +891,7 @@ export function buildHotelBookingDetailsViewModel(
     status: card.status,
     statusLabel: card.statusDisplay,
     statusBadgeClass: card.statusBadgeClass,
+    timeBadge: card.timeBadge,
     hotelId: card.serviceId,
     hotelName: card.hotelName,
     locationText: card.locationText,

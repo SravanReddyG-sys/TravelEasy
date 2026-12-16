@@ -2,6 +2,7 @@ package com.traveleasy.review.controller;
 
 import com.traveleasy.review.model.Review;
 import com.traveleasy.review.repository.ReviewRepository;
+import com.traveleasy.review.service.ReviewEligibilityService;
 import com.traveleasy.review.service.ReviewSecurityService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -34,6 +36,16 @@ public class ReviewControllerSecurityTest {
 
     @MockBean
     private ReviewSecurityService securityService;
+
+    @MockBean
+    private ReviewEligibilityService eligibilityService;
+
+    private void stubCustomerToken(String token, Long userId, String fullName) {
+        when(securityService.validateToken(token)).thenReturn(true);
+        when(securityService.extractRole(token)).thenReturn("ROLE_CUSTOMER");
+        when(securityService.extractUserId(token)).thenReturn(userId);
+        when(securityService.extractFullName(token)).thenReturn(fullName);
+    }
 
     // ==========================================
     // GET /api/reviews/admin/all
@@ -101,7 +113,7 @@ public class ReviewControllerSecurityTest {
         when(securityService.extractRole("admin.token")).thenReturn("ROLE_ADMIN");
 
         Review r = Review.builder().id(1L).customerName("Rahul V").comment("Great service!").rating(5).build();
-        when(reviewRepository.findAll()).thenReturn(List.of(r));
+        when(reviewRepository.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(r));
 
         mockMvc.perform(get("/api/reviews/admin/all")
                         .header("Authorization", "Bearer admin.token"))
@@ -316,31 +328,331 @@ public class ReviewControllerSecurityTest {
     }
 
     // ==========================================
-    // Public / Customer Workflows Preserved
+    // Public / Authenticated Traveller Workflows
     // ==========================================
 
     @Test
-    @DisplayName("POST /api/reviews - Customer can submit review without admin token (returns 201 Created)")
-    void submitReview_Customer_Returns201() throws Exception {
-        Review r = Review.builder().id(1L).serviceType("BUS").serviceId(10L).customerName("Sneha").rating(4).comment("Nice").build();
-        when(reviewRepository.save(any(Review.class))).thenReturn(r);
-
+    @DisplayName("POST /api/reviews - Unauthenticated guest returns 401 Unauthorized")
+    void submitReview_Guest_Returns401() throws Exception {
         mockMvc.perform(post("/api/reviews")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"serviceType\":\"BUS\",\"serviceId\":10,\"customerName\":\"Sneha\",\"rating\":4,\"comment\":\"Nice\"}"))
-                .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.id").value(1));
+                        .content("{\"serviceType\":\"PLATFORM\",\"rating\":5,\"comment\":\"Great!\"}"))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
-    @DisplayName("GET /api/reviews/service/{type}/{id} - Customer can view reviews without token (returns 200 OK)")
+    @DisplayName("POST /api/reviews - Partner role returns 403 Forbidden")
+    void submitReview_BusOperator_Returns403() throws Exception {
+        when(securityService.validateToken("operator.token")).thenReturn(true);
+        when(securityService.extractRole("operator.token")).thenReturn("ROLE_BUS_OPERATOR");
+
+        mockMvc.perform(post("/api/reviews")
+                        .header("Authorization", "Bearer operator.token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"serviceType\":\"PLATFORM\",\"rating\":5,\"comment\":\"Great!\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Access denied: Only verified traveller accounts can submit or manage reviews."));
+    }
+
+    @Test
+    @DisplayName("POST /api/reviews - Authenticated customer submits completed BUS booking review (returns 201 Created)")
+    void submitReview_Customer_Returns201() throws Exception {
+        stubCustomerToken("cust.token", 12L, "Sneha");
+        when(eligibilityService.verifyCompletedBooking("BKG-BUS-10", 12L, "Bearer cust.token"))
+                .thenReturn(new ReviewEligibilityService.VerifiedBookingSummary("BKG-BUS-10", "BUS", 10L, "GSR Travels (Hyd to Blr)"));
+
+        Review saved = Review.builder()
+                .id(1L)
+                .bookingRef("BKG-BUS-10")
+                .customerId(12L)
+                .customerName("Sneha")
+                .serviceType("BUS")
+                .serviceId(10L)
+                .serviceTitle("GSR Travels (Hyd to Blr)")
+                .verifiedTrip(true)
+                .rating(4)
+                .comment("Nice")
+                .build();
+        when(reviewRepository.save(any(Review.class))).thenReturn(saved);
+
+        mockMvc.perform(post("/api/reviews")
+                        .header("Authorization", "Bearer cust.token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingRef\":\"BKG-BUS-10\",\"serviceType\":\"BUS\",\"serviceId\":10,\"rating\":4,\"comment\":\"Nice\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").value(1))
+                .andExpect(jsonPath("$.verifiedTrip").value(true))
+                .andExpect(jsonPath("$.customerName").value("Sneha"));
+    }
+
+    @Test
+    @DisplayName("POST /api/reviews - Rejects non-completed or cancelled booking from eligibility check (returns 400)")
+    void submitReview_UncompletedBooking_Returns400() throws Exception {
+        stubCustomerToken("cust.token", 12L, "Sneha");
+        when(eligibilityService.verifyCompletedBooking("BKG-CANCELLED", 12L, "Bearer cust.token"))
+                .thenThrow(new ReviewEligibilityService.EligibilityException(
+                        HttpStatus.BAD_REQUEST, "Only completed bus journeys or completed hotel stays can be reviewed."));
+
+        mockMvc.perform(post("/api/reviews")
+                        .header("Authorization", "Bearer cust.token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"bookingRef\":\"BKG-CANCELLED\",\"serviceType\":\"BUS\",\"serviceId\":10,\"rating\":5,\"comment\":\"Test\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Only completed bus journeys or completed hotel stays can be reviewed."));
+    }
+
+    @Test
+    @DisplayName("POST /api/reviews - Authenticated customer submits PLATFORM feedback with verifiedTrip flag")
+    void submitReview_PlatformFeedback_Returns201() throws Exception {
+        stubCustomerToken("cust.token", 12L, "Sneha");
+        when(reviewRepository.findFirstByCustomerIdAndServiceTypeIgnoreCaseOrderByCreatedAtDesc(12L, "PLATFORM"))
+                .thenReturn(Optional.empty());
+        when(eligibilityService.hasCompletedBooking(12L, "Bearer cust.token")).thenReturn(true);
+
+        Review saved = Review.builder()
+                .id(21L)
+                .customerId(12L)
+                .customerName("Sneha")
+                .serviceType("PLATFORM")
+                .serviceTitle("TravelEasy Platform")
+                .experienceCategory("BOOKING_FLOW")
+                .verifiedTrip(true)
+                .rating(5)
+                .comment("Very fast checkout flow!")
+                .build();
+        when(reviewRepository.save(any(Review.class))).thenReturn(saved);
+
+        mockMvc.perform(post("/api/reviews")
+                        .header("Authorization", "Bearer cust.token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"serviceType\":\"PLATFORM\",\"experienceCategory\":\"BOOKING_FLOW\",\"rating\":5,\"comment\":\"Very fast checkout flow!\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.serviceType").value("PLATFORM"))
+                .andExpect(jsonPath("$.experienceCategory").value("BOOKING_FLOW"))
+                .andExpect(jsonPath("$.verifiedTrip").value(true));
+    }
+
+    @Test
+    @DisplayName("POST /api/reviews - Duplicate PLATFORM feedback for same customer returns 409 Conflict")
+    void submitReview_DuplicatePlatform_Returns409() throws Exception {
+        stubCustomerToken("cust.token", 12L, "Sneha");
+        when(reviewRepository.findFirstByCustomerIdAndServiceTypeIgnoreCaseOrderByCreatedAtDesc(12L, "PLATFORM"))
+                .thenReturn(Optional.of(Review.builder().id(21L).customerId(12L).serviceType("PLATFORM").build()));
+
+        mockMvc.perform(post("/api/reviews")
+                        .header("Authorization", "Bearer cust.token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"serviceType\":\"PLATFORM\",\"rating\":4,\"comment\":\"Second attempt\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.existingReviewId").value(21));
+    }
+
+    @Test
+    @DisplayName("PUT /api/reviews/{id} - Customer updates own review (returns 200 OK)")
+    void updateReview_Owner_Returns200() throws Exception {
+        stubCustomerToken("cust.token", 12L, "Sneha");
+        Review existing = Review.builder()
+                .id(21L)
+                .customerId(12L)
+                .customerName("Sneha")
+                .serviceType("PLATFORM")
+                .experienceCategory("OVERALL")
+                .verifiedTrip(false)
+                .rating(4)
+                .comment("Good app")
+                .build();
+        when(reviewRepository.findById(21L)).thenReturn(Optional.of(existing));
+        when(eligibilityService.hasCompletedBooking(12L, "Bearer cust.token")).thenReturn(true);
+        when(reviewRepository.save(any(Review.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        mockMvc.perform(put("/api/reviews/21")
+                        .header("Authorization", "Bearer cust.token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rating\":5,\"experienceCategory\":\"UX\",\"comment\":\"Even better after update!\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rating").value(5))
+                .andExpect(jsonPath("$.experienceCategory").value("UX"))
+                .andExpect(jsonPath("$.verifiedTrip").value(true))
+                .andExpect(jsonPath("$.comment").value("Even better after update!"));
+    }
+
+    @Test
+    @DisplayName("PUT /api/reviews/{id} - Customer cannot edit another customer's review (returns 403 Forbidden)")
+    void updateReview_DifferentCustomer_Returns403() throws Exception {
+        stubCustomerToken("other.token", 99L, "Other");
+        Review existing = Review.builder().id(21L).customerId(12L).serviceType("BUS").rating(4).comment("Old").build();
+        when(reviewRepository.findById(21L)).thenReturn(Optional.of(existing));
+
+        mockMvc.perform(put("/api/reviews/21")
+                        .header("Authorization", "Bearer other.token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rating\":1,\"comment\":\"Tampered\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("GET /api/reviews/service/{type}/{id} - Public endpoint returns sanitized reviews without PII (returns 200 OK)")
     void getServiceReviews_Public_Returns200() throws Exception {
-        Review r = Review.builder().id(1L).serviceType("BUS").serviceId(10L).customerName("Sneha").rating(4).comment("Nice").build();
+        Review r = Review.builder()
+                .id(1L)
+                .bookingRef("BK-PRIVATE-REF")
+                .customerId(88L)
+                .serviceType("BUS")
+                .serviceId(10L)
+                .customerName("  Sneha  ")
+                .rating(4)
+                .comment("Nice")
+                .build();
         when(reviewRepository.findByServiceTypeAndServiceIdOrderByCreatedAtDesc("BUS", 10L)).thenReturn(List.of(r));
 
         mockMvc.perform(get("/api/reviews/service/bus/10"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].serviceId").value(10));
+                .andExpect(jsonPath("$[0].serviceId").value(10))
+                .andExpect(jsonPath("$[0].customerName").value("Sneha"))
+                .andExpect(jsonPath("$[0].verifiedTrip").value(true))
+                .andExpect(jsonPath("$[0].bookingRef").doesNotExist())
+                .andExpect(jsonPath("$[0].customerId").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("POST /api/reviews/service/BUS/batch-summary - Aggregates ratings per busId across schedules without synthetic values")
+    void getBusBatchRatingSummary_AggregatesAcrossSchedules() throws Exception {
+        Review legacyScheduleReview = Review.builder()
+                .id(6L)
+                .bookingRef("BK-BUS-OLD")
+                .serviceType("BUS")
+                .serviceId(3442L)
+                .rating(4)
+                .comment("Good ride")
+                .build();
+        Review busTaggedReview = Review.builder()
+                .id(7L)
+                .bookingRef("BK-BUS-NEW")
+                .serviceType("BUS")
+                .serviceId(3450L)
+                .busId(3746L)
+                .rating(5)
+                .comment("Great suspension")
+                .build();
+
+        when(reviewRepository.findBusReviewsForTargets(anyList(), anyList()))
+                .thenReturn(List.of(legacyScheduleReview, busTaggedReview));
+
+        mockMvc.perform(post("/api/reviews/service/BUS/batch-summary")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[{\"busId\":3746,\"scheduleIds\":[3442,3450]},{\"busId\":999,\"scheduleIds\":[9991]}]"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.3746.averageRating").value(4.5))
+                .andExpect(jsonPath("$.3746.reviewCount").value(2))
+                .andExpect(jsonPath("$.999").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("POST /api/reviews/service/HOTEL/batch-summary - Aggregates ratings per hotelId and omits unreviewed hotels")
+    void getHotelBatchRatingSummary_AggregatesPerHotelId() throws Exception {
+        Review r1 = Review.builder()
+                .id(11L)
+                .bookingRef("HTL-BKG-1")
+                .serviceType("HOTEL")
+                .serviceId(4L)
+                .rating(4)
+                .comment("Great stay")
+                .build();
+        Review r2 = Review.builder()
+                .id(12L)
+                .bookingRef("HTL-BKG-2")
+                .serviceType("HOTEL")
+                .serviceId(4L)
+                .rating(5)
+                .comment("Lovely staff")
+                .build();
+
+        when(reviewRepository.findHotelReviewsForBatch(List.of(4L, 99L)))
+                .thenReturn(List.of(r1, r2));
+
+        mockMvc.perform(post("/api/reviews/service/HOTEL/batch-summary")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[4, 99]"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.4.averageRating").value(4.5))
+                .andExpect(jsonPath("$.4.reviewCount").value(2))
+                .andExpect(jsonPath("$.99").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("POST /api/reviews/service/HOTEL/by-hotels - Returns sanitized reviews across multiple partner hotels")
+    void getHotelReviewsByIds_ReturnsSanitizedMultiHotelList() throws Exception {
+        Review h1Review = Review.builder()
+                .id(31L)
+                .bookingRef("HTL-BKG-SECRET-1")
+                .customerId(15L)
+                .customerName("Ananya Rao")
+                .serviceType("HOTEL")
+                .serviceId(4L)
+                .serviceTitle("GSR Grand Premium")
+                .verifiedTrip(true)
+                .rating(5)
+                .comment("Spotless rooms")
+                .build();
+        Review h2Review = Review.builder()
+                .id(32L)
+                .bookingRef("HTL-BKG-SECRET-2")
+                .customerId(16L)
+                .customerName("Karthik N")
+                .serviceType("HOTEL")
+                .serviceId(9L)
+                .serviceTitle("Seaside Retreat")
+                .verifiedTrip(true)
+                .rating(4)
+                .comment("Great breakfast")
+                .build();
+
+        when(reviewRepository.findHotelReviewsForBatch(List.of(4L, 9L)))
+                .thenReturn(List.of(h1Review, h2Review));
+
+        mockMvc.perform(post("/api/reviews/service/HOTEL/by-hotels")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[4, 9, 4]"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].serviceId").value(4))
+                .andExpect(jsonPath("$[0].customerName").value("Ananya Rao"))
+                .andExpect(jsonPath("$[0].verifiedTrip").value(true))
+                .andExpect(jsonPath("$[0].bookingRef").doesNotExist())
+                .andExpect(jsonPath("$[0].customerId").doesNotExist())
+                .andExpect(jsonPath("$[1].serviceId").value(9))
+                .andExpect(jsonPath("$[1].customerName").value("Karthik N"))
+                .andExpect(jsonPath("$[1].bookingRef").doesNotExist())
+                .andExpect(jsonPath("$[1].customerId").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("POST /api/reviews/service/BUS/by-targets - Returns sanitized bus reviews for busId and scheduleIds")
+    void getBusReviewsByTargets_ReturnsSanitizedList() throws Exception {
+        Review r = Review.builder()
+                .id(6L)
+                .bookingRef("BK-BUS-SECRET")
+                .customerId(8L)
+                .customerName("Sravan Reddy G")
+                .serviceType("BUS")
+                .serviceId(3442L)
+                .serviceTitle("GSR Travels (Kadapa to Vijayawada)")
+                .verifiedTrip(true)
+                .rating(4)
+                .comment("Comfortable berth")
+                .build();
+
+        when(reviewRepository.findBusReviewsForTargets(List.of(3746L), List.of(3442L, 3450L)))
+                .thenReturn(List.of(r));
+
+        mockMvc.perform(post("/api/reviews/service/BUS/by-targets")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"busId\":3746,\"scheduleIds\":[3442,3450]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].customerName").value("Sravan Reddy G"))
+                .andExpect(jsonPath("$[0].verifiedTrip").value(true))
+                .andExpect(jsonPath("$[0].rating").value(4))
+                .andExpect(jsonPath("$[0].bookingRef").doesNotExist())
+                .andExpect(jsonPath("$[0].customerId").doesNotExist());
     }
 
     @Test
@@ -363,6 +675,7 @@ public class ReviewControllerSecurityTest {
                 .andExpect(jsonPath("$[0].id").value(7))
                 .andExpect(jsonPath("$[0].customerName").value("Ananya Rao"))
                 .andExpect(jsonPath("$[0].serviceType").value("HOTEL"))
+                .andExpect(jsonPath("$[0].verifiedTrip").value(true))
                 .andExpect(jsonPath("$[0].rating").value(5))
                 .andExpect(jsonPath("$[0].comment").value("Spotless rooms and smooth check-in."))
                 .andExpect(jsonPath("$[0].bookingRef").doesNotExist())
@@ -385,9 +698,12 @@ public class ReviewControllerSecurityTest {
     @Test
     @DisplayName("POST /api/reviews - Invalid rating returns 400 Bad Request")
     void submitReview_InvalidRating_Returns400() throws Exception {
+        stubCustomerToken("cust.token", 12L, "Sneha");
+
         mockMvc.perform(post("/api/reviews")
+                        .header("Authorization", "Bearer cust.token")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"serviceType\":\"BUS\",\"serviceId\":10,\"customerName\":\"Sneha\",\"rating\":6,\"comment\":\"Great trip\"}"))
+                        .content("{\"bookingRef\":\"BKG-101\",\"serviceType\":\"BUS\",\"serviceId\":10,\"rating\":6,\"comment\":\"Great trip\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Rating must be between 1 and 5 stars."));
     }
@@ -395,9 +711,12 @@ public class ReviewControllerSecurityTest {
     @Test
     @DisplayName("POST /api/reviews - Blank comment returns 400 Bad Request")
     void submitReview_BlankComment_Returns400() throws Exception {
+        stubCustomerToken("cust.token", 12L, "Sneha");
+
         mockMvc.perform(post("/api/reviews")
+                        .header("Authorization", "Bearer cust.token")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"serviceType\":\"HOTEL\",\"serviceId\":5,\"customerName\":\"Sneha\",\"rating\":5,\"comment\":\"   \"}"))
+                        .content("{\"bookingRef\":\"BKG-101\",\"serviceType\":\"HOTEL\",\"serviceId\":5,\"rating\":5,\"comment\":\"   \"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Please enter review feedback (1 to 1000 characters)."));
     }
@@ -405,23 +724,31 @@ public class ReviewControllerSecurityTest {
     @Test
     @DisplayName("POST /api/reviews - Duplicate bookingRef returns 409 Conflict")
     void submitReview_DuplicateBookingRef_Returns409() throws Exception {
+        stubCustomerToken("cust.token", 12L, "Sneha");
         when(reviewRepository.existsByBookingRefIgnoreCase("BKG-101")).thenReturn(true);
 
         mockMvc.perform(post("/api/reviews")
+                        .header("Authorization", "Bearer cust.token")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"bookingRef\":\"BKG-101\",\"serviceType\":\"BUS\",\"serviceId\":10,\"customerName\":\"Sneha\",\"rating\":5,\"comment\":\"Smooth ride!\"}"))
+                        .content("{\"bookingRef\":\"BKG-101\",\"serviceType\":\"BUS\",\"serviceId\":10,\"rating\":5,\"comment\":\"Smooth ride!\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("A review has already been submitted for this booking."));
     }
 
     @Test
-    @DisplayName("GET /api/reviews/customer/{customerId} - Returns customer reviews")
-    void getCustomerReviews_Returns200() throws Exception {
+    @DisplayName("GET /api/reviews/customer/{customerId} - Owner returns 200 OK; cross-customer returns 403 Forbidden")
+    void getCustomerReviews_OwnershipEnforced() throws Exception {
+        stubCustomerToken("cust.token", 12L, "Sneha");
         Review r = Review.builder().id(9L).bookingRef("BKG-101").customerId(12L).rating(5).comment("Awesome").build();
-        when(reviewRepository.findByCustomerId(12L)).thenReturn(List.of(r));
+        when(reviewRepository.findByCustomerIdOrderByCreatedAtDesc(12L)).thenReturn(List.of(r));
 
-        mockMvc.perform(get("/api/reviews/customer/12"))
+        mockMvc.perform(get("/api/reviews/customer/12")
+                        .header("Authorization", "Bearer cust.token"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].bookingRef").value("BKG-101"));
+
+        mockMvc.perform(get("/api/reviews/customer/99")
+                        .header("Authorization", "Bearer cust.token"))
+                .andExpect(status().isForbidden());
     }
 }

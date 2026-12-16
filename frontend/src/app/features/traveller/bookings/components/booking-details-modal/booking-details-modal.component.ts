@@ -31,8 +31,14 @@ import { CommonModule } from '@angular/common';
                 <div>
                   <h4 class="fw-bold text-navy mb-1">{{ booking.displayTitle }}</h4>
                   <div class="text-secondary small mb-2">{{ booking.displaySubtitle }}</div>
-                  <div class="badge-status-pill" [ngClass]="booking.statusBadgeClass">
-                    {{ booking.statusDisplay }}
+                  <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="badge-status-pill" [ngClass]="booking.statusBadgeClass">
+                      {{ booking.statusDisplay }}
+                    </span>
+                    <span *ngIf="booking.timeBadge as tb" class="modal-time-pill" [ngClass]="tb.badgeClass">
+                      <i [class]="tb.iconClass" aria-hidden="true"></i>
+                      <span>{{ tb.label }}</span>
+                    </span>
                   </div>
                 </div>
               </div>
@@ -103,12 +109,24 @@ import { CommonModule } from '@angular/common';
                 <i class="fa-solid fa-ban me-1"></i> Cancel Booking
               </button>
               <button 
-                *ngIf="booking.isCompleted" 
+                *ngIf="booking.isCompleted && !isReviewed" 
                 class="btn btn-outline-primary btn-sm rounded-3 px-3 py-1 fw-semibold"
                 (click)="rateReview.emit(booking.raw)"
               >
-                <i class="fa-solid fa-star me-1"></i> Rate & Review
+                <i class="fa-solid fa-star me-1"></i> Rate &amp; Review
               </button>
+              <div *ngIf="booking.isCompleted && isReviewed" class="d-inline-flex align-items-center gap-2">
+                <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-2 small fw-semibold">
+                  <i class="fa-solid fa-star me-1"></i>Reviewed
+                </span>
+                <button
+                  type="button"
+                  class="btn btn-outline-primary btn-sm rounded-3 px-3 py-1 fw-semibold"
+                  (click)="rateReview.emit(booking.raw)"
+                >
+                  <i class="fa-regular fa-pen-to-square me-1"></i>Edit Review
+                </button>
+              </div>
             </div>
             <button type="button" class="btn btn-secondary rounded-3 px-4" (click)="closeDetails.emit()">Close</button>
           </div>
@@ -189,6 +207,50 @@ import { CommonModule } from '@angular/common';
       border-radius: 50px;
       display: inline-block;
     }
+    .badge-status-confirmed {
+      background: #ECFDF5;
+      color: #059669;
+      border: 1px solid #A7F3D0;
+    }
+    .badge-status-completed {
+      background: #DBEAFE;
+      color: #1D4ED8;
+      border: 1px solid #BFDBFE;
+    }
+    .badge-status-cancelled {
+      background: #FEF2F2;
+      color: #DC2626;
+      border: 1px solid #FECACA;
+    }
+    .badge-status-expired {
+      background: #F1F5F9;
+      color: #64748B;
+      border: 1px solid #CBD5E1;
+    }
+    .modal-time-pill {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 50px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .time-badge-upcoming {
+      background: #FEF3C7;
+      color: #B45309;
+      border: 1px solid #FDE68A;
+    }
+    .time-badge-ongoing {
+      background: #ECFEFF;
+      color: #0E7490;
+      border: 1px solid #A5F3FC;
+    }
+    .time-badge-completed {
+      background: #DBEAFE;
+      color: #1D4ED8;
+      border: 1px solid #BFDBFE;
+    }
     .btn-cancel-booking {
       background: transparent;
       color: #DC2626;
@@ -210,6 +272,7 @@ export class BookingDetailsModalComponent {
   @Input() showCancelModal = false;
   @Input() bookingToCancel: any = null;
   @Input() isCancelling = false;
+  @Input() isReviewed = false;
 
   @Output() closeDetails = new EventEmitter<void>();
   @Output() promptCancel = new EventEmitter<any>();

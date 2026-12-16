@@ -21,6 +21,19 @@ public interface BookingOutboxEventRepository extends JpaRepository<BookingOutbo
 
     List<BookingOutboxEvent> findByLockedByAndStatus(String lockedBy, String status);
 
+    @Query(value = "SELECT CASE WHEN EXISTS (" +
+                   "    SELECT 1 FROM booking_outbox_events " +
+                   "    WHERE status = 'PENDING' AND (next_retry_at IS NULL OR next_retry_at <= :now)" +
+                   ") OR EXISTS (" +
+                   "    SELECT 1 FROM booking_outbox_events " +
+                   "    WHERE status = 'IN_FLIGHT' AND (locked_until IS NULL OR locked_until < :now)" +
+                   ") THEN 1 ELSE 0 END", nativeQuery = true)
+    int existsActionableEvent(@Param("now") Instant now);
+
+    default boolean hasActionableEvents(Instant now) {
+        return existsActionableEvent(now) > 0;
+    }
+
     @Transactional
     @Modifying
     @Query(value = "UPDATE booking_outbox_events " +

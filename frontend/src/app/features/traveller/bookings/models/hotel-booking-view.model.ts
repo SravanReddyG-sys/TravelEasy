@@ -5,6 +5,8 @@ import {
   PrimaryGuestDtoPayload
 } from '../../../../models/hotel.model';
 
+import { BookingTimeBadge } from '../utils/booking-lifecycle.util';
+
 export type HotelModalTabId = 'details' | 'payment' | 'policy';
 
 export interface HotelBookingRefundBadge {
@@ -42,11 +44,14 @@ export interface HotelBookingCardViewModel {
   status: string;
   statusDisplay: string;
   statusBadgeClass: string;
+  timeBadge?: BookingTimeBadge | null;
   refundBadge: HotelBookingRefundBadge | null;
   refundStatus: string | null;
   refundId: string | null;
   refundAmount: number | null;
   isCancellable: boolean;
+  isUpcoming?: boolean;
+  isOngoing?: boolean;
   isCompleted: boolean;
   isConfirmed: boolean;
   isEnriched: boolean;
@@ -129,6 +134,7 @@ export interface HotelBookingDetailsViewModel {
   status: string;
   statusLabel: string;
   statusBadgeClass: string;
+  timeBadge?: BookingTimeBadge | null;
   hotelId: number;
   hotelName: string;
   locationText: string | null;

@@ -2,6 +2,9 @@ package com.traveleasy.review;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Bean;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.web.client.RestTemplate;
 
 import java.io.BufferedReader;
 import java.nio.file.Files;
@@ -14,6 +17,14 @@ public class ReviewServiceApplication {
     public static void main(String[] args) {
         loadDotEnv();
         SpringApplication.run(ReviewServiceApplication.class, args);
+    }
+
+    @Bean
+    public RestTemplate restTemplate() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(3000);
+        factory.setReadTimeout(4000);
+        return new RestTemplate(factory);
     }
 
     private static void loadDotEnv() {

@@ -1,10 +1,12 @@
 import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import { Observable, Subscription, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { AuthService } from '../../services/auth.service';
 import { BookingService, AdminPaymentStats, AdminDailyRevenueTrend, AdminReviewStats } from '../../services/booking.service';
+import { PLATFORM_EXPERIENCE_CATEGORIES, TravellerReviewRecord } from '../../services/review.service';
 import { NotificationService } from '../../services/notification.service';
 import { User } from '../../models/user.model';
 import {
@@ -39,7 +41,7 @@ interface NavItem {
 @Component({
   selector: 'app-admin-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule],
   templateUrl: './admin-dashboard.component.html',
   styleUrls: ['./admin-dashboard.component.css']
 })
@@ -117,6 +119,15 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   loadingRecentBookings = false;
   recentBookingsError: string | null = null;
 
+  // Review Moderation
+  allReviews: TravellerReviewRecord[] = [];
+  loadingAllReviews = false;
+  allReviewsError: string | null = null;
+  reviewTypeFilter: 'ALL' | 'BUS' | 'HOTEL' | 'PLATFORM' = 'ALL';
+  reviewSearchQuery = '';
+  pendingDeleteReviewId: number | null = null;
+  deletingReviewId: number | null = null;
+
   private userSub?: Subscription;
 
   constructor(
@@ -151,6 +162,7 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
     this.loadBookingStats();
     this.loadPaymentStats();
     this.loadReviewStats();
+    this.loadAllReviews();
     this.loadTrends();
     this.loadPendingProviders();
     this.loadRecentBookings();
@@ -478,6 +490,68 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
   }
 
   // ==========================================
+  // Review Moderation
+  // ==========================================
+
+  loadAllReviews(): void {
+    this.loadingAllReviews = true;
+    this.allReviewsError = null;
+    this.bookingService.getAllReviews().pipe(
+      catchError(() => {
+        this.allReviewsError = 'Unable to load customer reviews right now.';
+        return of([] as TravellerReviewRecord[]);
+      })
+    ).subscribe(res => {
+      this.loadingAllReviews = false;
+      this.allReviews = Array.isArray(res) ? res : [];
+    });
+  }
+
+  get filteredAdminReviews(): TravellerReviewRecord[] {
+    let list = Array.isArray(this.allReviews) ? this.allReviews : [];
+    if (this.reviewTypeFilter !== 'ALL') {
+      list = list.filter(r => (r?.serviceType || '').toUpperCase() === this.reviewTypeFilter);
+    }
+    const q = (this.reviewSearchQuery || '').trim().toLowerCase();
+    if (q) {
+      list = list.filter(r => {
+        const name = (r?.customerName || '').toLowerCase();
+        const comment = (r?.comment || '').toLowerCase();
+        const ref = (r?.bookingRef || '').toLowerCase();
+        const title = (r?.serviceTitle || '').toLowerCase();
+        return name.includes(q) || comment.includes(q) || ref.includes(q) || title.includes(q);
+      });
+    }
+    return list;
+  }
+
+  getPlatformCategoryLabel(category?: string | null): string {
+    const upper = (category || 'OVERALL').toUpperCase();
+    const match = PLATFORM_EXPERIENCE_CATEGORIES.find(c => c.value === upper);
+    return match ? match.label : 'Overall Experience';
+  }
+
+  confirmDeleteAdminReview(reviewId: number): void {
+    if (!reviewId || this.deletingReviewId === reviewId) return;
+    this.deletingReviewId = reviewId;
+    this.bookingService.deleteReview(reviewId).subscribe({
+      next: () => {
+        this.deletingReviewId = null;
+        this.pendingDeleteReviewId = null;
+        this.allReviews = this.allReviews.filter(r => r.id !== reviewId);
+        this.isActionSuccess = true;
+        this.actionFeedbackMessage = 'Review removed by moderator.';
+        this.loadReviewStats();
+      },
+      error: (err) => {
+        this.deletingReviewId = null;
+        this.isActionSuccess = false;
+        this.actionFeedbackMessage = err?.error?.message || 'Failed to delete review.';
+      }
+    });
+  }
+
+  // ==========================================
   // Navigation & UI Helpers
   // ==========================================
 
@@ -537,6 +611,8 @@ export class AdminDashboardComponent implements OnInit, OnDestroy {
       this.scrollToSection('pending-providers-section');
     } else if (id === 'bookings') {
       this.scrollToSection('recent-bookings-section');
+    } else if (id === 'reviews') {
+      this.scrollToSection('reviews-moderation-section');
     }
   }
 

@@ -169,17 +169,21 @@ describe('hotel-booking-presenter.util', () => {
       serviceType: 'HOTEL',
       serviceId: 42,
       serviceTitle: 'GSR Grand Premium',
-      checkInDate: '2026-11-11',
-      checkOutDate: '2026-11-12',
+      checkInDate: '2027-11-11',
+      checkOutDate: '2027-11-12',
       totalAmount: 2499,
       status: 'CONFIRMED',
-      bookingDate: '2026-11-11T10:24:00'
+      bookingDate: '2027-11-11T10:24:00'
     };
 
-    const card = buildHotelBookingCardViewModel(raw, sampleHotelDetails(), sampleSingleRoomReservation());
+    const card = buildHotelBookingCardViewModel(raw, sampleHotelDetails(), {
+      ...sampleSingleRoomReservation(),
+      checkInDate: '2027-11-11',
+      checkOutDate: '2027-11-12'
+    });
     expect(card.hotelName).toBe('GSR Grand Premium');
     expect(card.locationText).toBe('Benz Circle, Vijayawada, Andhra Pradesh');
-    expect(card.stayDatesText).toBe('Wed, Nov 11, 2026 – Thu, Nov 12, 2026');
+    expect(card.stayDatesText).toBe('Thu, Nov 11, 2027 – Fri, Nov 12, 2027');
     expect(card.nightsText).toBe('1 Night');
     expect(card.roomTypesSummary).toBe('Deluxe Room');
     expect(card.roomsCountLabel).toBe('1 Room');
@@ -187,6 +191,7 @@ describe('hotel-booking-presenter.util', () => {
     expect(card.bookingRef).toBe('HOTEL-DKG-20261111-CA74');
     expect(card.formattedTotalPaid).toBe('₹2,499');
     expect(card.statusDisplay).toBe('Confirmed');
+    expect(card.timeBadge?.label).toBe('Upcoming');
     expect(card.isCancellable).toBe(true);
     expect(card.refundBadge).toBeNull();
   });

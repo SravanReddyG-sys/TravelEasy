@@ -58,6 +58,12 @@ public class ReviewSecurityService {
         return extractClaims(token).getSubject();
     }
 
+    public String extractFullName(String token) {
+        Claims claims = extractClaims(token);
+        Object fullName = claims.get("fullName");
+        return fullName != null ? fullName.toString().trim() : null;
+    }
+
     public Long extractUserId(String token) {
         Claims claims = extractClaims(token);
         Object userIdObj = claims.get("userId");

@@ -15,7 +15,11 @@ public class FeaturedReviewResponse {
     private Long id;
     private String customerName;
     private String serviceType;
+    private String serviceTitle;
+    private String experienceCategory;
+    private Boolean verifiedTrip;
     private Integer rating;
     private String comment;
     private LocalDateTime createdAt;
+    private LocalDateTime updatedAt;
 }

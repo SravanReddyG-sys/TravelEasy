@@ -96,10 +96,14 @@ public class HotelCancellationStateService {
             throw buildInvalidStatusException(booking.getStatus(), "quote");
         }
 
+        LocalDateTime nowIst = BookingLifecycleEvaluator.nowIst();
         CancellationPolicyResult policyResult = cancellationPolicyService.evaluateStrictHotelCancellationPolicy(
-                booking, snapshot, LocalDateTime.now(HotelCancellationPolicyService.POLICY_ZONE_ID));
+                booking, snapshot, nowIst);
 
-        return new QuoteEvaluationContext(booking, snapshot, policyResult, false, true);
+        boolean cancellable = !BookingLifecycleEvaluator.isHotelStayElapsed(booking, snapshot, nowIst)
+                && BookingLifecycleEvaluator.isHotelCancellable(booking, snapshot, nowIst);
+
+        return new QuoteEvaluationContext(booking, snapshot, policyResult, false, cancellable);
     }
 
     @Transactional
@@ -136,7 +140,16 @@ public class HotelCancellationStateService {
         }
 
         HotelReservationSnapshot snapshot = snapshotRepository.findByBookingId(booking.getId()).orElse(null);
-        LocalDateTime nowIst = LocalDateTime.now(HotelCancellationPolicyService.POLICY_ZONE_ID);
+        LocalDateTime nowIst = BookingLifecycleEvaluator.nowIst();
+        if (BookingLifecycleEvaluator.reconcileAndPersistIfElapsed(booking, snapshot, bookingRepository, nowIst)) {
+            throw buildInvalidStatusException("COMPLETED", "cancel");
+        }
+        if (!BookingLifecycleEvaluator.isHotelCancellable(booking, snapshot, nowIst)) {
+            java.time.LocalDate checkInDate = BookingLifecycleEvaluator.resolveHotelCheckInDate(booking, snapshot);
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Cannot cancel hotel booking: scheduled check-in time (14:00 IST on " + checkInDate + ") has already passed.");
+        }
         CancellationPolicyResult policy = cancellationPolicyService.evaluateStrictHotelCancellationPolicy(
                 booking, snapshot, nowIst);
 

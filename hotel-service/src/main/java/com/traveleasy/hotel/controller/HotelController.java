@@ -55,6 +55,29 @@ public class HotelController {
     private final HotelImageRepository hotelImageRepository;
     private final HotelReservationService reservationService;
 
+    @org.springframework.beans.factory.annotation.Value("${review.service.url:http://localhost:8087}")
+    private String reviewServiceUrl;
+
+    @org.springframework.beans.factory.annotation.Value("${review.service.enabled:true}")
+    private boolean reviewServiceEnabled = true;
+
+    private org.springframework.web.client.RestTemplate reviewRestTemplate = createReviewRestTemplate();
+
+    private static org.springframework.web.client.RestTemplate createReviewRestTemplate() {
+        org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(1500);
+        factory.setReadTimeout(2000);
+        return new org.springframework.web.client.RestTemplate(factory);
+    }
+
+    public void setReviewRestTemplate(org.springframework.web.client.RestTemplate reviewRestTemplate) {
+        this.reviewRestTemplate = reviewRestTemplate;
+    }
+
+    public void setReviewServiceEnabled(boolean reviewServiceEnabled) {
+        this.reviewServiceEnabled = reviewServiceEnabled;
+    }
+
     // =========================================================================
     // 1A. PROPERTY REGISTRATION WIZARD DRAFTS (WP-05 STEP 1)
     // =========================================================================
@@ -576,6 +599,7 @@ public class HotelController {
                         .thenComparing(HotelPublicDto::getId))
                 .limit(6)
                 .toList();
+        hydrateHotelGuestRatings(featuredHotels);
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("cities", new ArrayList<>(citySet.values()));
@@ -655,6 +679,7 @@ public class HotelController {
                     availableHotels.add(dto);
                 }
             }
+            hydrateHotelGuestRatings(availableHotels);
             return ResponseEntity.ok(availableHotels);
         }
 
@@ -679,7 +704,64 @@ public class HotelController {
             }
             dtoList.add(dto);
         }
+        hydrateHotelGuestRatings(dtoList);
         return ResponseEntity.ok(dtoList);
+    }
+
+    /**
+     * Hydrates real guest ratings and review counts from review-service in a single batch call.
+     * Fails open with guestRating=null and reviewCount=0 if review-service is unreachable or disabled.
+     */
+    @SuppressWarnings("rawtypes")
+    private void hydrateHotelGuestRatings(List<HotelPublicDto> hotels) {
+        if (hotels == null || hotels.isEmpty()) {
+            return;
+        }
+        List<Long> hotelIds = new ArrayList<>();
+        for (HotelPublicDto h : hotels) {
+            if (h == null) {
+                continue;
+            }
+            h.setGuestRating(null);
+            h.setReviewCount(0);
+            if (h.getId() != null && h.getId() > 0 && !hotelIds.contains(h.getId())) {
+                hotelIds.add(h.getId());
+            }
+        }
+
+        if (!reviewServiceEnabled || hotelIds.isEmpty()) {
+            return;
+        }
+
+        try {
+            String url = (reviewServiceUrl != null ? reviewServiceUrl : "http://localhost:8087")
+                    + "/api/reviews/service/HOTEL/batch-summary";
+            ResponseEntity<Map> resp = reviewRestTemplate.postForEntity(url, hotelIds, Map.class);
+            Map<?, ?> summaryMap = resp != null ? resp.getBody() : null;
+            if (summaryMap == null || summaryMap.isEmpty()) {
+                return;
+            }
+
+            for (HotelPublicDto h : hotels) {
+                if (h == null || h.getId() == null) {
+                    continue;
+                }
+                Object entryObj = summaryMap.get(String.valueOf(h.getId()));
+                if (entryObj == null) {
+                    entryObj = summaryMap.get(h.getId());
+                }
+                if (entryObj instanceof Map<?, ?> entry) {
+                    Object avgObj = entry.get("averageRating");
+                    Object cntObj = entry.get("reviewCount");
+                    if (avgObj instanceof Number avg && cntObj instanceof Number cnt && cnt.intValue() > 0) {
+                        h.setGuestRating(avg.doubleValue());
+                        h.setReviewCount(cnt.intValue());
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            log.debug("Unable to hydrate hotel guest ratings from review-service: {}", ex.getMessage());
+        }
     }
 
     /**

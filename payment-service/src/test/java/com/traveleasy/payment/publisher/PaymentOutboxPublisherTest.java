@@ -71,6 +71,7 @@ public class PaymentOutboxPublisherTest {
     void testDispatch_Http202Accepted_MarksPublished() {
         PaymentOutboxEvent event = createTestEvent(1L, "PAY-EVT-FAILED-100", "PAYMENT_FAILED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -91,6 +92,7 @@ public class PaymentOutboxPublisherTest {
     void testDispatch_Http200Ok_MarksPublished() {
         PaymentOutboxEvent event = createTestEvent(2L, "PAY-EVT-REFUND-INIT-200", "PAYMENT_REFUND_INITIATED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -110,6 +112,7 @@ public class PaymentOutboxPublisherTest {
     void testDispatch_Http400BadRequest_MarksFailed() {
         PaymentOutboxEvent event = createTestEvent(3L, "PAY-EVT-FAILED-300", "PAYMENT_FAILED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -129,6 +132,7 @@ public class PaymentOutboxPublisherTest {
     void testDispatch_Http401Unauthorized_SecurityFailure_MarksFailed() {
         PaymentOutboxEvent event = createTestEvent(4L, "PAY-EVT-REFUND-COMP-400", "PAYMENT_REFUND_COMPLETED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("invalid.token");
@@ -148,6 +152,7 @@ public class PaymentOutboxPublisherTest {
     void testDispatch_Http429TooManyRequests_RetriesWithBackoff() {
         PaymentOutboxEvent event = createTestEvent(5L, "PAY-EVT-FAILED-500", "PAYMENT_FAILED", 1, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -169,6 +174,7 @@ public class PaymentOutboxPublisherTest {
     void testDispatch_Http500Error_RetriesWithBackoff() {
         PaymentOutboxEvent event = createTestEvent(6L, "PAY-EVT-FAILED-600", "PAYMENT_FAILED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -188,6 +194,7 @@ public class PaymentOutboxPublisherTest {
     void testDispatch_MaxRetriesExceeded_MarksFailed() {
         PaymentOutboxEvent event = createTestEvent(7L, "PAY-EVT-FAILED-700", "PAYMENT_FAILED", 4, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -208,6 +215,19 @@ public class PaymentOutboxPublisherTest {
         publisher.setPublisherEnabled(false);
         publisher.publishOutboxEvents();
 
+        verify(outboxRepository, never()).hasActionableEvents(any());
         verify(outboxRepository, never()).claimPendingEvents(anyString(), any(), any(), anyInt());
+    }
+
+    @Test
+    @DisplayName("Idle poll skips UPDATE claim when no actionable outbox events exist")
+    void testIdlePoll_NoActionableEvents_SkipsClaimUpdate() {
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(false);
+
+        publisher.publishOutboxEvents();
+
+        verify(outboxRepository).hasActionableEvents(any());
+        verify(outboxRepository, never()).claimPendingEvents(anyString(), any(), any(), anyInt());
+        verify(outboxRepository, never()).findByLockedByAndStatus(anyString(), anyString());
     }
 }

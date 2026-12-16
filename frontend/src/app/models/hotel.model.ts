@@ -53,6 +53,8 @@ export interface HotelPublicDto {
   minTotalPricePerRoomForStay?: number;
   selectedRoomTypeId?: number;
   propertyType?: string;
+  guestRating?: number | null;
+  reviewCount?: number;
 }
 
 export interface HotelFilterCriteria {
@@ -60,6 +62,7 @@ export interface HotelFilterCriteria {
   maxPrice: number | null;
   propertyTypes: string[];
   amenities: string[];
+  minGuestRating?: number;
 }
 
 // --- WP-05: PROPERTY REGISTRATION WIZARD (STEP 1) ---

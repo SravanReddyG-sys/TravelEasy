@@ -101,8 +101,12 @@ public class BookingExpiryReconciliationService {
         }
         Booking lockedBooking = lockedOpt.get();
 
-        if ("CONFIRMED".equalsIgnoreCase(lockedBooking.getStatus()) 
-                || "CANCELLED".equalsIgnoreCase(lockedBooking.getStatus()) 
+        if ("CONFIRMED".equalsIgnoreCase(lockedBooking.getStatus())
+                || "COMPLETED".equalsIgnoreCase(lockedBooking.getStatus())
+                || "CHECKED_IN".equalsIgnoreCase(lockedBooking.getStatus())
+                || "CHECKED_OUT".equalsIgnoreCase(lockedBooking.getStatus())
+                || "NO_SHOW".equalsIgnoreCase(lockedBooking.getStatus())
+                || "CANCELLED".equalsIgnoreCase(lockedBooking.getStatus())
                 || "EXPIRED".equalsIgnoreCase(lockedBooking.getStatus())) {
             return false;
         }

@@ -48,8 +48,9 @@ public class BookingStateTransitionService {
         if (booking.getConfirmedAt() == null) {
             booking.setConfirmedAt(LocalDateTime.now());
         }
-        if ("CONFIRMED".equalsIgnoreCase(booking.getStatus())) {
-            log.info("Booking {} is already CONFIRMED. Skipping transition.", booking.getBookingRef());
+        if (isAlreadyConfirmedOrTerminalStatus(booking.getStatus())) {
+            log.info("Booking {} is already in status {}. Skipping confirmBooking transition.",
+                    booking.getBookingRef(), booking.getStatus());
             return booking;
         }
 
@@ -210,7 +211,24 @@ public class BookingStateTransitionService {
         persistOutboxRecordSafely(booking, eventType, eventId, eventRequest);
     }
 
+    private boolean isAlreadyConfirmedOrTerminalStatus(String status) {
+        if (status == null) {
+            return false;
+        }
+        String normalized = status.trim().toUpperCase();
+        return "CONFIRMED".equals(normalized)
+                || "COMPLETED".equals(normalized)
+                || "CHECKED_IN".equals(normalized)
+                || "CHECKED_OUT".equals(normalized)
+                || "NO_SHOW".equals(normalized)
+                || "CANCELLED".equals(normalized);
+    }
+
     private void persistOutboxRecordSafely(Booking booking, String eventType, String eventId, NotificationEventRequest eventRequest) {
+        if (outboxRepository.existsByEventId(eventId)) {
+            log.info("Outbox event {} already exists. Skipping duplicate insertion.", eventId);
+            return;
+        }
         String payloadJson;
         try {
             payloadJson = objectMapper.writeValueAsString(eventRequest);

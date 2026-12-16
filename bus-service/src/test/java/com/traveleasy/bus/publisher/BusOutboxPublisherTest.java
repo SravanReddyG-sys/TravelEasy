@@ -71,6 +71,7 @@ public class BusOutboxPublisherTest {
     void testDispatch_Http202Accepted_MarksPublished() {
         BusOutboxEvent event = createTestEvent(1L, "BUS-EVT-SCHED-CREATED-100", "BUS_SCHEDULE_CREATED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -91,6 +92,7 @@ public class BusOutboxPublisherTest {
     void testDispatch_Http200Ok_MarksPublished() {
         BusOutboxEvent event = createTestEvent(2L, "BUS-EVT-SCHED-CANCELLED-200", "BUS_SCHEDULE_CANCELLED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -110,6 +112,7 @@ public class BusOutboxPublisherTest {
     void testDispatch_Http400BadRequest_MarksFailed() {
         BusOutboxEvent event = createTestEvent(3L, "BUS-EVT-BUS-DEACT-300", "BUS_DEACTIVATED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -129,6 +132,7 @@ public class BusOutboxPublisherTest {
     void testDispatch_Http403Forbidden_MarksFailed() {
         BusOutboxEvent event = createTestEvent(4L, "BUS-EVT-BUS-ACT-400", "BUS_ACTIVATED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -148,6 +152,7 @@ public class BusOutboxPublisherTest {
     void testDispatch_Http500ServerError_SchedulesRetry() {
         BusOutboxEvent event = createTestEvent(5L, "BUS-EVT-SCHED-CREATED-500", "BUS_SCHEDULE_CREATED", 1, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -170,6 +175,7 @@ public class BusOutboxPublisherTest {
     void testDispatch_MaxRetriesExceeded_MarksFailed() {
         BusOutboxEvent event = createTestEvent(6L, "BUS-EVT-SCHED-CREATED-600", "BUS_SCHEDULE_CREATED", 4, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -190,5 +196,17 @@ public class BusOutboxPublisherTest {
         publisher.setPublisherEnabled(false);
         publisher.publishOutboxEvents();
         verifyNoInteractions(outboxRepository);
+    }
+
+    @Test
+    @DisplayName("Idle poll skips UPDATE claim when no actionable outbox events exist")
+    void testIdlePoll_NoActionableEvents_SkipsClaimUpdate() {
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(false);
+
+        publisher.publishOutboxEvents();
+
+        verify(outboxRepository).hasActionableEvents(any());
+        verify(outboxRepository, never()).claimPendingEvents(anyString(), any(), any(), anyInt());
+        verify(outboxRepository, never()).findByLockedByAndStatus(anyString(), anyString());
     }
 }

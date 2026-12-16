@@ -9,6 +9,7 @@ import com.traveleasy.booking.dto.RecentBookingResponse;
 import com.traveleasy.booking.repository.BookingRepository;
 import com.traveleasy.booking.service.BookingExpiryReconciliationService;
 import com.traveleasy.booking.service.BookingInternalTokenService;
+import com.traveleasy.booking.service.BookingLifecycleEvaluator;
 import com.traveleasy.booking.service.BookingSecurityService;
 import com.traveleasy.booking.model.ScheduleCancellationBatch;
 import com.traveleasy.booking.service.ScheduleCancellationCoordinatorService;
@@ -273,36 +274,40 @@ public class BookingController {
         }
         Long scheduleId = b.getServiceId();
         try {
-            Map<String, Object> details = busScheduleCache.computeIfAbsent(scheduleId, id -> {
+            Map<String, Object> details = busScheduleCache.get(scheduleId);
+            if (details == null && restTemplate != null) {
                 try {
-                    String url = busServiceUrl + "/api/buses/schedules/" + id + "/layout";
+                    String url = busServiceUrl + "/api/buses/schedules/" + scheduleId + "/layout";
                     ResponseEntity<Map> res = restTemplate.getForEntity(url, Map.class);
-                    if (res != null && res.getStatusCode().is2xxSuccessful() && res.getBody() != null) {
-                        return (Map<String, Object>) res.getBody();
+                    if (res != null && res.getStatusCode().is2xxSuccessful() && res.getBody() != null && !res.getBody().isEmpty()) {
+                        details = (Map<String, Object>) res.getBody();
+                        busScheduleCache.put(scheduleId, details);
                     }
                 } catch (Exception e) {
                     // Fall back cleanly if schedule layout lookup fails
                 }
-                return Collections.emptyMap();
-            });
+            }
 
             if (details != null && !details.isEmpty()) {
-                if (details.get("exteriorImageUrl") != null) {
-                    b.setExteriorImageUrl(String.valueOf(details.get("exteriorImageUrl")));
-                }
-                if (details.get("busType") != null) {
-                    b.setBusType(String.valueOf(details.get("busType")));
-                }
-                if (details.get("facilityType") != null) {
-                    b.setFacilityType(String.valueOf(details.get("facilityType")));
-                }
-                if (details.get("businessName") != null) {
-                    b.setOperatorBusinessName(String.valueOf(details.get("businessName")));
-                } else if (details.get("operatorName") != null) {
-                    b.setOperatorBusinessName(String.valueOf(details.get("operatorName")));
-                }
+                BookingLifecycleEvaluator.applyBusScheduleMetadata(b, details);
             }
         } catch (Exception ignored) {}
+    }
+
+    private void reconcileBookingListLifecycle(List<Booking> bookings) {
+        if (bookings == null || bookings.isEmpty()) {
+            return;
+        }
+        java.time.LocalDateTime nowIst = BookingLifecycleEvaluator.nowIst();
+        for (Booking b : bookings) {
+            if (b == null) {
+                continue;
+            }
+            if ("BUS".equalsIgnoreCase(b.getServiceType())) {
+                enrichBookingWithBusDetails(b);
+            }
+            BookingLifecycleEvaluator.reconcileAndPersistIfElapsed(b, null, bookingRepository, nowIst);
+        }
     }
 
 
@@ -353,17 +358,18 @@ public class BookingController {
 
         for (Booking b : allCustomerBookings) {
 
-            // Reconcile status: If payment was successfully captured, ensure status is CONFIRMED and seats allocated
-
-            if (!"CANCELLED".equalsIgnoreCase(b.getStatus()) && !"CONFIRMED".equalsIgnoreCase(b.getStatus())) {
-
+            // Reconcile status only for genuinely unpaid/pending attempts; never re-confirm
+            // CONFIRMED, CANCELLED, or post-travel terminal statuses (COMPLETED, CHECKED_IN, CHECKED_OUT, NO_SHOW).
+            String currentStatus = b.getStatus() != null ? b.getStatus().toUpperCase() : "";
+            if ("INITIATED".equals(currentStatus)
+                    || "PENDING_PAYMENT".equals(currentStatus)
+                    || "FAILED".equals(currentStatus)
+                    || "EXPIRED".equals(currentStatus)) {
                 boolean paid = verifyPaymentStatusWithPaymentService(b.getBookingRef(), b.getTotalAmount());
-
                 if (paid) {
                     confirmSeatsInBusService(b);
                     stateTransitionService.confirmBooking(b);
                 }
-
             }
 
             if ("PENDING_PAYMENT".equalsIgnoreCase(b.getStatus()) || "INITIATED".equalsIgnoreCase(b.getStatus())) {
@@ -386,9 +392,8 @@ public class BookingController {
 
 
 
-        for (Booking b : allCustomerBookings) {
-            enrichBookingWithBusDetails(b);
-        }
+        enrichHotelBookings(allCustomerBookings);
+        reconcileBookingListLifecycle(allCustomerBookings);
 
         if (includeUnconfirmed) {
             return ResponseEntity.ok(allCustomerBookings);
@@ -402,9 +407,7 @@ public class BookingController {
         // Temporary seat holds and incomplete payment attempts are excluded.
 
         List<Booking> confirmedOnly = allCustomerBookings.stream()
-
-                .filter(b -> CONFIRMED_BOOKING_STATUSES.contains(b.getStatus()))
-
+                .filter(b -> b.getStatus() != null && CONFIRMED_BOOKING_STATUSES.contains(b.getStatus().toUpperCase()))
                 .toList();
 
 
@@ -456,7 +459,9 @@ public class BookingController {
         }
 
         List<Booking> bookings = bookingRepository.findByProviderIdOrderByBookingDateDesc(providerId);
-        return ResponseEntity.ok(enrichHotelBookings(bookings));
+        enrichHotelBookings(bookings);
+        reconcileBookingListLifecycle(bookings);
+        return ResponseEntity.ok(bookings);
     }
 
     /**
@@ -641,9 +646,8 @@ public class BookingController {
         }
 
         List<Booking> all = bookingRepository.findAll();
-        for (Booking b : all) {
-            enrichBookingWithBusDetails(b);
-        }
+        enrichHotelBookings(all);
+        reconcileBookingListLifecycle(all);
         return ResponseEntity.ok(all);
     }
 
@@ -653,7 +657,8 @@ public class BookingController {
     public ResponseEntity<?> getBookingById(@PathVariable Long id) {
         return bookingRepository.findById(id)
                 .map(b -> {
-                    enrichBookingWithBusDetails(b);
+                    enrichHotelBookings(Collections.singletonList(b));
+                    reconcileBookingListLifecycle(Collections.singletonList(b));
                     return ResponseEntity.ok(b);
                 })
                 .orElse(ResponseEntity.notFound().build());
@@ -665,7 +670,8 @@ public class BookingController {
     public ResponseEntity<?> getBookingByRef(@PathVariable String bookingRef) {
         return bookingRepository.findByBookingRef(bookingRef)
                 .map(b -> {
-                    enrichBookingWithBusDetails(b);
+                    enrichHotelBookings(Collections.singletonList(b));
+                    reconcileBookingListLifecycle(Collections.singletonList(b));
                     return ResponseEntity.ok(b);
                 })
                 .orElse(ResponseEntity.notFound().build());
@@ -954,9 +960,44 @@ public class BookingController {
             }
 
             String previousStatus = bkg.getStatus();
-            boolean wasPaidBooking = "CONFIRMED".equalsIgnoreCase(previousStatus) || "COMPLETED".equalsIgnoreCase(previousStatus);
+            if ("COMPLETED".equalsIgnoreCase(previousStatus)
+                    || "CHECKED_OUT".equalsIgnoreCase(previousStatus)
+                    || "CHECKED_IN".equalsIgnoreCase(previousStatus)
+                    || "NO_SHOW".equalsIgnoreCase(previousStatus)) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("message", "Cannot cancel booking in status: " + previousStatus));
+            }
 
             boolean isHotel = "HOTEL".equalsIgnoreCase(bkg.getServiceType());
+            boolean isBus = "BUS".equalsIgnoreCase(bkg.getServiceType());
+            com.traveleasy.booking.model.HotelReservationSnapshot hotelSnapshot = null;
+
+            if (isBus) {
+                enrichBookingWithBusDetails(bkg);
+            } else if (isHotel && snapshotRepository != null && bkg.getId() != null) {
+                hotelSnapshot = snapshotRepository.findByBookingId(bkg.getId()).orElse(null);
+            }
+
+            LocalDateTime nowIst = BookingLifecycleEvaluator.nowIst();
+            if (BookingLifecycleEvaluator.reconcileAndPersistIfElapsed(bkg, hotelSnapshot, bookingRepository, nowIst)) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("message", "Cannot cancel booking: effective travel or stay dates have already completed."));
+            }
+
+            if (isHotel && "CONFIRMED".equalsIgnoreCase(previousStatus)
+                    && !BookingLifecycleEvaluator.isHotelCancellable(bkg, hotelSnapshot, nowIst)) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("message", "Cannot cancel hotel booking: scheduled check-in time has already passed."));
+            }
+
+            if (isBus && "CONFIRMED".equalsIgnoreCase(previousStatus)
+                    && !BookingLifecycleEvaluator.isBusCancellable(bkg, nowIst)) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("message", "Cannot cancel bus booking: scheduled departure time has already passed."));
+            }
+
+            boolean wasPaidBooking = "CONFIRMED".equalsIgnoreCase(previousStatus);
+
             Double targetRefundAmount = bkg.getTotalAmount();
             CancellationPolicyResult policyResult = null;
 

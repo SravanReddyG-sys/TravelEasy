@@ -102,7 +102,29 @@ public class BusController {
     @org.springframework.beans.factory.annotation.Value("${auth.service.url:http://localhost:8081}")
     private String authServiceUrl;
 
+    @org.springframework.beans.factory.annotation.Value("${review.service.url:http://localhost:8087}")
+    private String reviewServiceUrl;
+
+    @org.springframework.beans.factory.annotation.Value("${review.service.enabled:true}")
+    private boolean reviewServiceEnabled = true;
+
     private org.springframework.web.client.RestTemplate restTemplate = new org.springframework.web.client.RestTemplate();
+    private org.springframework.web.client.RestTemplate reviewRestTemplate = createReviewRestTemplate();
+
+    private static org.springframework.web.client.RestTemplate createReviewRestTemplate() {
+        org.springframework.http.client.SimpleClientHttpRequestFactory factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(1500);
+        factory.setReadTimeout(2000);
+        return new org.springframework.web.client.RestTemplate(factory);
+    }
+
+    public void setReviewRestTemplate(org.springframework.web.client.RestTemplate reviewRestTemplate) {
+        this.reviewRestTemplate = reviewRestTemplate;
+    }
+
+    public void setReviewServiceEnabled(boolean reviewServiceEnabled) {
+        this.reviewServiceEnabled = reviewServiceEnabled;
+    }
 
     private final java.util.Map<Long, String> operatorBusinessNameCache = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -949,7 +971,103 @@ public class BusController {
                 } catch (Exception ignored) {}
             }
         }
+        hydrateBusRatings(schedules);
         return ResponseEntity.ok(schedules);
+    }
+
+    @GetMapping("/{busId}/reviews")
+    public ResponseEntity<?> getBusReviews(@PathVariable Long busId) {
+        if (busId == null || busId <= 0 || !reviewServiceEnabled) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
+        List<Long> scheduleIds = scheduleRepository.findByBusId(busId).stream()
+                .map(BusSchedule::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        try {
+            String url = (reviewServiceUrl != null ? reviewServiceUrl : "http://localhost:8087")
+                    + "/api/reviews/service/BUS/by-targets";
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("busId", busId);
+            payload.put("scheduleIds", scheduleIds);
+            ResponseEntity<List> resp = reviewRestTemplate.postForEntity(url, payload, List.class);
+            List<?> body = resp != null && resp.getBody() != null ? resp.getBody() : Collections.emptyList();
+            return ResponseEntity.ok(body);
+        } catch (Exception ex) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("message", "Unable to load bus passenger reviews right now."));
+        }
+    }
+
+    private void hydrateBusRatings(List<BusSchedule> schedules) {
+        if (schedules == null || schedules.isEmpty()) {
+            return;
+        }
+        Map<Long, Set<Long>> scheduleIdsByBus = new LinkedHashMap<>();
+        for (BusSchedule s : schedules) {
+            s.setRating(null);
+            s.setReviewCount(0);
+            if (s.getBusId() != null && s.getBusId() > 0) {
+                Set<Long> ids = scheduleIdsByBus.computeIfAbsent(s.getBusId(), ignored -> new LinkedHashSet<>());
+                if (s.getId() != null) {
+                    ids.add(s.getId());
+                }
+            }
+        }
+
+        if (!reviewServiceEnabled || scheduleIdsByBus.isEmpty()) {
+            return;
+        }
+
+        try {
+            List<Object[]> pairs = scheduleRepository.findScheduleIdsByBusIdIn(scheduleIdsByBus.keySet());
+            if (pairs != null) {
+                for (Object[] row : pairs) {
+                    if (row != null && row.length >= 2 && row[0] instanceof Number schedId && row[1] instanceof Number bId) {
+                        Set<Long> set = scheduleIdsByBus.get(bId.longValue());
+                        if (set != null) {
+                            set.add(schedId.longValue());
+                        }
+                    }
+                }
+            }
+
+            List<Map<String, Object>> targets = new ArrayList<>();
+            scheduleIdsByBus.forEach((bId, schedIds) -> {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("busId", bId);
+                item.put("scheduleIds", new ArrayList<>(schedIds));
+                targets.add(item);
+            });
+
+            String url = (reviewServiceUrl != null ? reviewServiceUrl : "http://localhost:8087")
+                    + "/api/reviews/service/BUS/batch-summary";
+            ResponseEntity<Map> resp = reviewRestTemplate.postForEntity(url, targets, Map.class);
+            Map<?, ?> summaryMap = resp != null ? resp.getBody() : null;
+            if (summaryMap == null || summaryMap.isEmpty()) {
+                return;
+            }
+
+            for (BusSchedule s : schedules) {
+                if (s.getBusId() == null) {
+                    continue;
+                }
+                Object entryObj = summaryMap.get(String.valueOf(s.getBusId()));
+                if (entryObj == null) {
+                    entryObj = summaryMap.get(s.getBusId());
+                }
+                if (entryObj instanceof Map<?, ?> entry) {
+                    Object avgObj = entry.get("averageRating");
+                    Object cntObj = entry.get("reviewCount");
+                    if (avgObj instanceof Number avg && cntObj instanceof Number cnt && cnt.intValue() > 0) {
+                        s.setRating(avg.doubleValue());
+                        s.setReviewCount(cnt.intValue());
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Gracefully leave rating=null and reviewCount=0 if review-service is offline
+        }
     }
 
     /**

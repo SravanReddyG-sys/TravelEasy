@@ -3,13 +3,66 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
 import { catchError, timeout } from 'rxjs/operators';
 
+export type PlatformExperienceCategory =
+  | 'OVERALL'
+  | 'BOOKING_FLOW'
+  | 'PAYMENTS'
+  | 'CUSTOMER_SUPPORT'
+  | 'UX';
+
+export const PLATFORM_EXPERIENCE_CATEGORIES: ReadonlyArray<{ value: PlatformExperienceCategory; label: string }> = [
+  { value: 'OVERALL', label: 'Overall TravelEasy Experience' },
+  { value: 'BOOKING_FLOW', label: 'Search & Booking Flow' },
+  { value: 'PAYMENTS', label: 'Payments & Checkout' },
+  { value: 'CUSTOMER_SUPPORT', label: 'Customer Support' },
+  { value: 'UX', label: 'Interface & Ease of Use' }
+];
+
 export interface FeaturedReviewItem {
   id?: number;
   customerName: string;
   serviceType?: string;
+  serviceTitle?: string;
+  experienceCategory?: string;
+  verifiedTrip?: boolean;
   rating: number;
   comment: string;
   createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ServiceRatingSummaryItem {
+  averageRating: number;
+  reviewCount: number;
+}
+
+export interface PublicServiceReviewItem {
+  id: number;
+  customerName: string;
+  serviceType: string;
+  serviceId: number;
+  serviceTitle?: string | null;
+  verifiedTrip?: boolean | null;
+  rating: number;
+  comment: string;
+  createdAt: string;
+  updatedAt?: string | null;
+}
+
+export interface TravellerReviewRecord {
+  id: number;
+  bookingRef?: string | null;
+  customerId: number;
+  customerName: string;
+  serviceType: string;
+  serviceId?: number | null;
+  serviceTitle?: string | null;
+  experienceCategory?: string | null;
+  verifiedTrip?: boolean | null;
+  rating: number;
+  comment: string;
+  createdAt: string;
+  updatedAt?: string | null;
 }
 
 @Injectable({
@@ -27,5 +80,65 @@ export class ReviewService {
       timeout(4000),
       catchError(() => of([]))
     );
+  }
+
+  getServiceReviews(serviceType: 'BUS' | 'HOTEL', serviceId: number): Observable<PublicServiceReviewItem[]> {
+    return this.http.get<PublicServiceReviewItem[]>(`${this.apiUrl}/service/${serviceType}/${serviceId}`).pipe(
+      timeout(4000)
+    );
+  }
+
+  getHotelBatchSummaries(hotelIds: number[]): Observable<Record<string, ServiceRatingSummaryItem>> {
+    const cleanIds = Array.from(new Set((hotelIds || []).map(Number).filter(id => id > 0)));
+    if (cleanIds.length === 0) {
+      return of({});
+    }
+    return this.http.post<Record<string, ServiceRatingSummaryItem>>(
+      `${this.apiUrl}/service/HOTEL/batch-summary`,
+      cleanIds
+    ).pipe(
+      timeout(4000),
+      catchError(() => of({}))
+    );
+  }
+
+  getHotelReviewsByIds(hotelIds: number[]): Observable<PublicServiceReviewItem[]> {
+    const cleanIds = Array.from(new Set((hotelIds || []).map(Number).filter(id => id > 0)));
+    if (cleanIds.length === 0) {
+      return of([]);
+    }
+    return this.http.post<PublicServiceReviewItem[]>(
+      `${this.apiUrl}/service/HOTEL/by-hotels`,
+      cleanIds
+    ).pipe(
+      timeout(5000)
+    );
+  }
+
+  getMyReviews(): Observable<TravellerReviewRecord[]> {
+    return this.http.get<TravellerReviewRecord[]>(`${this.apiUrl}/my`);
+  }
+
+  submitReview(payload: {
+    bookingRef?: string | null;
+    serviceType: 'BUS' | 'HOTEL' | 'PLATFORM';
+    serviceId?: number | null;
+    serviceTitle?: string | null;
+    experienceCategory?: string | null;
+    rating: number;
+    comment: string;
+  }): Observable<TravellerReviewRecord> {
+    return this.http.post<TravellerReviewRecord>(this.apiUrl, payload);
+  }
+
+  updateReview(
+    reviewId: number,
+    payload: {
+      rating: number;
+      comment: string;
+      experienceCategory?: string | null;
+    }
+  ): Observable<TravellerReviewRecord> {
+    return this.http.put<TravellerReviewRecord>(`${this.apiUrl}/${reviewId}`, payload);
   }
 }

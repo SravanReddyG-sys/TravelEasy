@@ -4763,3 +4763,93 @@ dialog.reservation-details-dialog::backdrop {
     grid-template-columns: 1fr;
   }
 }
+
+/* ==================== PARTNER GUEST REVIEWS & MULTI-HOTEL STRIP ==================== */
+.property-tier-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #475569;
+  background-color: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  padding: 2px 9px;
+}
+
+.property-tier-chip i {
+  color: #64748b;
+  font-size: 0.68rem;
+}
+
+.property-guest-rating-badge {
+  border-color: #a5f3fc;
+  background: rgba(236, 254, 255, 0.96);
+}
+
+.property-unreviewed-badge {
+  background: rgba(248, 250, 252, 0.95);
+  border-color: #e2e8f0;
+}
+
+.review-scope-select {
+  min-width: 240px;
+  max-width: 340px;
+  border-color: #cbd5e1;
+}
+
+.partner-property-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.partner-property-pill-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+}
+
+.partner-property-pill-card:hover {
+  border-color: #0891b2;
+  box-shadow: 0 4px 12px rgba(8, 145, 178, 0.08);
+}
+
+.partner-property-pill-card.active {
+  background: #ecfeff;
+  border-color: #0891b2;
+  box-shadow: 0 0 0 1px #0891b2;
+}
+
+.partner-reviews-feed {
+  max-height: 680px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.partner-review-item {
+  border-color: #e2e8f0 !important;
+  transition: border-color 0.15s ease;
+}
+
+.partner-review-item:hover {
+  border-color: #cbd5e1 !important;
+}
+
+.review-guest-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #ecfeff;
+  color: #0891b2;
+  border: 1px solid #a5f3fc;
+  font-weight: 700;
+  font-size: 0.85rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}

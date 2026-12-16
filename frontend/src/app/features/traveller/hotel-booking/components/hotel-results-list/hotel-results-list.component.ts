@@ -41,6 +41,8 @@ import { hasActiveHotelPreference, matchesHotelPreferences } from '../../../../.
           >
             <option value="price_asc">Price: Low to High</option>
             <option value="price_desc">Price: High to Low</option>
+            <option value="rating_desc">Guest Rating: Highest First</option>
+            <option value="rating_asc">Guest Rating: Lowest First</option>
             <option value="name_asc">Hotel Name (A–Z)</option>
             <option value="name_desc">Hotel Name (Z–A)</option>
           </select>

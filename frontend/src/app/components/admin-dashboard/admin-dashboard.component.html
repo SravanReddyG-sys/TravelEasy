@@ -750,6 +750,146 @@
           </div>
         </div>
       </section>
+
+      <!-- SECTION 5: REVIEW MODERATION -->
+      <section class="dashboard-card" id="reviews-moderation-section">
+        <div class="card-header-custom moderation-header-bar">
+          <div class="card-title-wrap">
+            <i class="fa-solid fa-star text-warning"></i>
+            <h3 class="card-title-text">Review Moderation</h3>
+            <span class="badge rounded-pill bg-light text-dark border ms-1">{{ filteredAdminReviews.length }}</span>
+          </div>
+          <div class="moderation-controls">
+            <div class="btn-group btn-group-sm" role="group" aria-label="Filter reviews by category">
+              <button
+                *ngFor="let t of ['ALL', 'BUS', 'HOTEL', 'PLATFORM']"
+                type="button"
+                class="btn btn-sm"
+                [ngClass]="reviewTypeFilter === t ? 'btn-primary' : 'btn-outline-secondary'"
+                (click)="reviewTypeFilter = $any(t)"
+              >
+                {{ t === 'ALL' ? 'All' : (t === 'PLATFORM' ? 'Platform' : (t === 'BUS' ? 'Bus' : 'Hotel')) }}
+              </button>
+            </div>
+            <input
+              type="text"
+              class="form-control form-control-sm moderation-search-input"
+              [(ngModel)]="reviewSearchQuery"
+              placeholder="Search traveller, ref, comment..."
+              aria-label="Search reviews"
+            />
+            <button type="button" class="btn btn-outline-secondary btn-sm" (click)="loadAllReviews()" title="Refresh Reviews">
+              <i class="fa-solid fa-rotate-right"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="card-body-custom p-0">
+          <div *ngIf="loadingAllReviews" class="p-4">
+            <div class="skeleton-pulse mb-3" style="width: 100%; height: 36px;"></div>
+            <div class="skeleton-pulse" style="width: 100%; height: 36px;"></div>
+          </div>
+
+          <div *ngIf="!loadingAllReviews && allReviewsError" class="error-state-wrap">
+            <i class="fa-solid fa-circle-exclamation fs-3 mb-2"></i>
+            <span>{{ allReviewsError }}</span>
+            <button class="btn-retry" (click)="loadAllReviews()">Retry</button>
+          </div>
+
+          <div *ngIf="!loadingAllReviews && !allReviewsError && filteredAdminReviews.length > 0" class="table-responsive reviews-moderation-scroll">
+            <table class="table-custom">
+              <thead>
+                <tr>
+                  <th>Traveller</th>
+                  <th>Scope &amp; Context</th>
+                  <th>Rating</th>
+                  <th>Feedback</th>
+                  <th>Date</th>
+                  <th class="text-end">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let r of filteredAdminReviews">
+                  <td>
+                    <div class="fw-semibold">{{ r.customerName || 'TravelEasy Traveller' }}</div>
+                    <div *ngIf="r.bookingRef" class="text-muted small">#{{ r.bookingRef }}</div>
+                  </td>
+                  <td>
+                    <span class="type-pill">
+                      <i class="fa-solid" [ngClass]="{
+                        'fa-bus': r.serviceType === 'BUS',
+                        'fa-bed': r.serviceType === 'HOTEL',
+                        'fa-compass': r.serviceType === 'PLATFORM'
+                      }"></i>
+                      {{ r.serviceType === 'PLATFORM' ? 'Platform' : (r.serviceType === 'BUS' ? 'Bus' : 'Hotel') }}
+                    </span>
+                    <div class="small fw-medium mt-1">
+                      {{ r.serviceTitle || (r.serviceType === 'PLATFORM' ? 'TravelEasy Platform' : (r.serviceType + ' #' + r.serviceId)) }}
+                    </div>
+                    <div *ngIf="r.serviceType === 'PLATFORM' && r.experienceCategory" class="text-muted small">
+                      {{ getPlatformCategoryLabel(r.experienceCategory) }}
+                    </div>
+                  </td>
+                  <td>
+                    <span class="badge bg-warning bg-opacity-25 text-dark fw-bold">
+                      ★ {{ r.rating }}/5
+                    </span>
+                    <div *ngIf="r.verifiedTrip" class="small text-success fw-semibold mt-1">
+                      <i class="fa-solid fa-circle-check me-1"></i>Verified
+                    </div>
+                  </td>
+                  <td class="moderation-comment-cell">
+                    <div>{{ r.comment }}</div>
+                  </td>
+                  <td class="small text-muted text-nowrap">
+                    <div>{{ formatDisplayDate(r.createdAt) }}</div>
+                    <div *ngIf="r.updatedAt">Edited {{ formatDisplayDate(r.updatedAt) }}</div>
+                  </td>
+                  <td class="text-end">
+                    <ng-container *ngIf="pendingDeleteReviewId === r.id; else deleteTriggerTpl">
+                      <div class="d-inline-flex align-items-center gap-1">
+                        <button
+                          type="button"
+                          class="btn btn-danger btn-sm"
+                          [disabled]="deletingReviewId === r.id"
+                          (click)="confirmDeleteAdminReview(r.id)"
+                        >
+                          {{ deletingReviewId === r.id ? 'Removing...' : 'Confirm' }}
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn-outline-secondary btn-sm"
+                          [disabled]="deletingReviewId === r.id"
+                          (click)="pendingDeleteReviewId = null"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </ng-container>
+                    <ng-template #deleteTriggerTpl>
+                      <button
+                        type="button"
+                        class="btn btn-outline-danger btn-sm"
+                        (click)="pendingDeleteReviewId = r.id"
+                        title="Delete inappropriate review"
+                      >
+                        <i class="fa-regular fa-trash-can me-1"></i>Remove
+                      </button>
+                    </ng-template>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div *ngIf="!loadingAllReviews && !allReviewsError && filteredAdminReviews.length === 0" class="empty-state-wrap">
+            <i class="fa-regular fa-star"></i>
+            <p class="empty-state-text">
+              {{ allReviews.length === 0 ? 'No customer reviews submitted yet.' : 'No reviews match your current filter.' }}
+            </p>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 </div>

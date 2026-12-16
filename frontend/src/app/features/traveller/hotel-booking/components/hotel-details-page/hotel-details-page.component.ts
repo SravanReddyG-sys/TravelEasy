@@ -11,11 +11,15 @@ import {
   HotelStaySummary
 } from '../../../../../models/hotel.model';
 import { HotelService } from '../../../../../services/hotel.service';
+import { PublicServiceReviewItem, ReviewService } from '../../../../../services/review.service';
 import { loadStaySummaryFromSession } from '../../../../../shared/utils/guest-allocation.util';
+import { HotelBookingReviewSummary } from '../../../bookings/models/hotel-booking-view.model';
+import { buildHotelReviewSummary } from '../../../bookings/utils/hotel-booking-presenter.util';
 import { HotelDetailsOverviewComponent } from '../hotel-details-overview/hotel-details-overview.component';
 import { HotelSearchContextStripComponent } from '../hotel-search-context-strip/hotel-search-context-strip.component';
 import { DateAwareRoomCardComponent } from '../date-aware-room-card/date-aware-room-card.component';
 import { StaySummaryPanelComponent } from '../stay-summary-panel/stay-summary-panel.component';
+import { HotelGuestReviewsComponent } from '../hotel-guest-reviews/hotel-guest-reviews.component';
 
 @Component({
   selector: 'app-hotel-details-page',
@@ -26,7 +30,8 @@ import { StaySummaryPanelComponent } from '../stay-summary-panel/stay-summary-pa
     HotelDetailsOverviewComponent,
     HotelSearchContextStripComponent,
     DateAwareRoomCardComponent,
-    StaySummaryPanelComponent
+    StaySummaryPanelComponent,
+    HotelGuestReviewsComponent
   ],
   template: `
     <div class="hotel-details-page-container">
@@ -77,7 +82,9 @@ import { StaySummaryPanelComponent } from '../stay-summary-panel/stay-summary-pa
           [hotel]="hotelDetails.hotel"
           [images]="hotelDetails.images || []"
           [isSaved]="isHotelSaved(hotelDetails.hotel.id)"
-          (toggleFavourite)="toggleFavourite.emit($event)"
+          [reviewSummary]="hotelReviewSummary"
+          (toggleFavourite)="onOverviewToggleFavourite($event)"
+          (viewReviews)="scrollToGuestReviews()"
         ></app-hotel-details-overview>
 
         <!-- SECTION B: Search Context Strip with Inline Modify Search -->
@@ -184,6 +191,15 @@ import { StaySummaryPanelComponent } from '../stay-summary-panel/stay-summary-pa
 
         </div>
 
+        <!-- SECTION D: Verified Guest Reviews -->
+        <app-hotel-guest-reviews
+          [reviews]="hotelReviews"
+          [isLoading]="isLoadingReviews"
+          [errorMessage]="reviewsError"
+          [hotelName]="hotelDetails.hotel.name"
+          (retryLoad)="loadHotelReviews()"
+        ></app-hotel-guest-reviews>
+
       </div>
 
     </div>
@@ -241,18 +257,31 @@ export class HotelDetailsPageComponent implements OnInit, OnChanges, OnDestroy {
   hotelDetails: HotelDetailsResponseDto | null = null;
   capacityFilter = 'ALL';
 
+  hotelReviews: PublicServiceReviewItem[] = [];
+  hotelReviewSummary: HotelBookingReviewSummary | null = null;
+  isLoadingReviews = false;
+  reviewsError: string | null = null;
+
   // Map of roomTypeId -> selected quantity
   selectedQuantities = new Map<number, number>();
 
   private loadSub?: Subscription;
+  private reviewsSub?: Subscription;
 
-  constructor(private hotelService: HotelService) {}
+  constructor(
+    private hotelService: HotelService,
+    private reviewService: ReviewService
+  ) {}
 
   ngOnInit(): void {
     this.loadHotelDetails();
+    this.loadHotelReviews();
   }
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['hotelId'] && !changes['hotelId'].firstChange) {
+      this.loadHotelReviews();
+    }
     if (changes['hotelId'] || changes['checkIn'] || changes['checkOut'] || changes['rooms']) {
       this.loadHotelDetails();
     }
@@ -261,6 +290,51 @@ export class HotelDetailsPageComponent implements OnInit, OnChanges, OnDestroy {
   ngOnDestroy(): void {
     if (this.loadSub) {
       this.loadSub.unsubscribe();
+    }
+    if (this.reviewsSub) {
+      this.reviewsSub.unsubscribe();
+    }
+  }
+
+  loadHotelReviews(): void {
+    if (!this.hotelId || this.hotelId <= 0) {
+      this.hotelReviews = [];
+      this.hotelReviewSummary = null;
+      return;
+    }
+
+    this.isLoadingReviews = true;
+    this.reviewsError = null;
+
+    if (this.reviewsSub) {
+      this.reviewsSub.unsubscribe();
+    }
+
+    this.reviewsSub = this.reviewService
+      .getServiceReviews('HOTEL', this.hotelId)
+      .pipe(
+        finalize(() => {
+          this.isLoadingReviews = false;
+        })
+      )
+      .subscribe({
+        next: (items) => {
+          this.hotelReviews = Array.isArray(items) ? items : [];
+          this.hotelReviewSummary = buildHotelReviewSummary(this.hotelReviews);
+        },
+        error: () => {
+          this.hotelReviews = [];
+          this.hotelReviewSummary = null;
+          this.reviewsError = 'Guest reviews could not be loaded right now.';
+        }
+      });
+  }
+
+  scrollToGuestReviews(): void {
+    if (typeof document === 'undefined') return;
+    const target = document.getElementById('hotel-guest-reviews');
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }
 
@@ -485,6 +559,13 @@ export class HotelDetailsPageComponent implements OnInit, OnChanges, OnDestroy {
   isHotelSaved(id: number): boolean {
     const numericId = Number(id);
     return Array.isArray(this.savedHotelIds) && this.savedHotelIds.some(savedId => Number(savedId) === numericId);
+  }
+
+  onOverviewToggleFavourite(hotel: HotelPublicDto): void {
+    this.toggleFavourite.emit({
+      ...hotel,
+      imageUrl: this.coverHotelImageUrl || hotel.imageUrl || ''
+    });
   }
 
   onBackToResults(): void {

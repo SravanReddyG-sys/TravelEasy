@@ -36,9 +36,13 @@ public class NotificationDeliveryWorker {
 
     @Scheduled(fixedDelayString = "${notification.delivery.fixed-delay:2000}")
     public void processPendingDeliveries() {
-        String operationId = UUID.randomUUID().toString();
         Instant now = Instant.now();
         Instant staleThreshold = now.minus(LEASE_EXPIRY_MINUTES, ChronoUnit.MINUTES);
+        if (!deliveryRepository.hasActionableDeliveries(now, staleThreshold)) {
+            return;
+        }
+
+        String operationId = UUID.randomUUID().toString();
 
         // 1. Atomically Claim Candidate Records
         int claimed = claimDeliveries(operationId, now, staleThreshold);

@@ -948,3 +948,32 @@
     display: none;
   }
 }
+
+.moderation-header-bar {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.moderation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.moderation-search-input {
+  width: 220px;
+}
+
+.reviews-moderation-scroll {
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.moderation-comment-cell {
+  max-width: 340px;
+  white-space: normal;
+  word-break: break-word;
+  font-size: 13px;
+  color: #334155;
+}

@@ -75,6 +75,7 @@ import { hasActiveBusPreference, matchesBusPreferences } from '../../../../../sh
           [timeFormat]="travellerPreferences?.timeFormat || '12H'"
           (selectSeats)="onToggleSeats(b)"
           (saveToFavourites)="saveToFavourites.emit($event)"
+          (viewReviews)="viewReviews.emit($event)"
         ></app-bus-result-card>
       </div>
 
@@ -161,6 +162,7 @@ export class BusResultsListComponent {
   @Output() clearFilters = new EventEmitter<void>();
   @Output() toggleSeats = new EventEmitter<any>();
   @Output() saveToFavourites = new EventEmitter<any>();
+  @Output() viewReviews = new EventEmitter<any>();
   @Output() seatToggled = new EventEmitter<string>();
   @Output() boardingPointChanged = new EventEmitter<string>();
   @Output() droppingPointChanged = new EventEmitter<string>();

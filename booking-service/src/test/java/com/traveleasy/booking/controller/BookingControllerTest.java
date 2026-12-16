@@ -531,6 +531,30 @@ public class BookingControllerTest {
     }
 
     @Test
+    @DisplayName("PUT /api/bookings/{id}/cancel - Rejects cancelling a bus booking whose journey date has passed")
+    void testCancelBooking_PastBusJourney_Rejected() throws Exception {
+        Booking pastBusBooking = Booking.builder()
+                .id(12L)
+                .bookingRef("BKG-BUS-PAST")
+                .customerId(10L)
+                .serviceType("BUS")
+                .serviceId(9L)
+                .totalAmount(750.0)
+                .detailsJson("Bus: Express | Seats: 1A | Date: 2020-01-10")
+                .status("CONFIRMED")
+                .build();
+
+        when(bookingRepository.findById(12L)).thenReturn(Optional.of(pastBusBooking));
+
+        mockMvc.perform(put("/api/bookings/12/cancel"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(containsString("Cannot cancel")));
+
+        verify(restTemplate, never()).exchange(contains("release-seats"), any(), any(), eq(Map.class));
+        verify(restTemplate, never()).exchange(contains("refund"), any(), any(), eq(Map.class));
+    }
+
+    @Test
     @DisplayName("GET /api/bookings/customer/{customerId} - Forbids customer A from viewing customer B's booking list")
     void testGetCustomerBookings_Forbidden_OtherUser() throws Exception {
         when(securityService.validateToken("token-user-99")).thenReturn(true);
@@ -649,6 +673,76 @@ public class BookingControllerTest {
         mockMvc.perform(get("/api/bookings/customer/99"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    @DisplayName("GET /api/bookings/customer/{customerId} - Never re-confirms COMPLETED or terminal lifecycle bookings")
+    void testGetCustomerBookings_CompletedAndLifecycleStatuses_PreservedWithoutReconfirm() throws Exception {
+        Booking completedBus = Booking.builder()
+                .id(610L)
+                .bookingRef("BK-BUS-COMPLETED")
+                .customerId(8L)
+                .serviceType("BUS")
+                .serviceId(3442L)
+                .status("COMPLETED")
+                .bookingDate(LocalDateTime.now().minusDays(5))
+                .build();
+
+        Booking completedHotel = Booking.builder()
+                .id(612L)
+                .bookingRef("HTL-BKG-COMPLETED")
+                .customerId(8L)
+                .serviceType("HOTEL")
+                .serviceId(1131L)
+                .status("COMPLETED")
+                .bookingDate(LocalDateTime.now().minusDays(3))
+                .build();
+
+        Booking checkedInHotel = Booking.builder()
+                .id(613L)
+                .bookingRef("HTL-BKG-CHECKEDIN")
+                .customerId(8L)
+                .serviceType("HOTEL")
+                .serviceId(1131L)
+                .status("CHECKED_IN")
+                .bookingDate(LocalDateTime.now().minusDays(1))
+                .build();
+
+        Booking checkedOutHotel = Booking.builder()
+                .id(614L)
+                .bookingRef("HTL-BKG-CHECKEDOUT")
+                .customerId(8L)
+                .serviceType("HOTEL")
+                .serviceId(1131L)
+                .status("CHECKED_OUT")
+                .bookingDate(LocalDateTime.now().minusDays(2))
+                .build();
+
+        Booking noShowHotel = Booking.builder()
+                .id(615L)
+                .bookingRef("HTL-BKG-NOSHOW")
+                .customerId(8L)
+                .serviceType("HOTEL")
+                .serviceId(1131L)
+                .status("NO_SHOW")
+                .bookingDate(LocalDateTime.now().minusDays(4))
+                .build();
+
+        when(bookingRepository.findByCustomerIdOrderByBookingDateDesc(8L))
+                .thenReturn(new java.util.ArrayList<>(List.of(
+                        completedBus, completedHotel, checkedInHotel, checkedOutHotel, noShowHotel)));
+
+        mockMvc.perform(get("/api/bookings/customer/8"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$[0].status").value("COMPLETED"))
+                .andExpect(jsonPath("$[1].status").value("COMPLETED"))
+                .andExpect(jsonPath("$[2].status").value("CHECKED_IN"))
+                .andExpect(jsonPath("$[3].status").value("CHECKED_OUT"))
+                .andExpect(jsonPath("$[4].status").value("NO_SHOW"));
+
+        verify(stateTransitionService, never()).confirmBooking(any());
+        verify(expiryService, never()).expireBookingByRef(any());
     }
 
     // ==================== Unit 2.3: Provider Bookings Ownership Tests ====================

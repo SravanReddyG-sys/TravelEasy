@@ -63,6 +63,12 @@ public class BusSchedule {
     @Transient
     private java.util.List<com.traveleasy.bus.dto.FareOverrideItemDto> fareOverrides;
 
+    @Transient
+    private Double rating;
+
+    @Transient
+    private Integer reviewCount;
+
     @PrePersist
     protected void onCreate() {
         if (createdAt == null) {

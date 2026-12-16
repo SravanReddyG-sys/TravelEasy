@@ -78,7 +78,8 @@ import { FormsModule } from '@angular/forms';
                       id="busDateInput" 
                       type="date" 
                       [(ngModel)]="journeyDate" 
-                      (ngModelChange)="journeyDateChange.emit(journeyDate)"
+                      (ngModelChange)="onJourneyDateChange($event)"
+                      [min]="minJourneyDate"
                       name="busDate" 
                       required
                     >
@@ -99,8 +100,8 @@ import { FormsModule } from '@angular/forms';
         </div>
 
         <!-- Validation Error Message -->
-        <div *ngIf="searchError" class="alert alert-danger py-2 px-3 mt-3 mb-0 rounded-3 small bus-search-error-alert">
-          <i class="fa-solid fa-circle-exclamation me-1"></i> {{ searchError }}
+        <div *ngIf="searchError || localDateError" class="alert alert-danger py-2 px-3 mt-3 mb-0 rounded-3 small bus-search-error-alert">
+          <i class="fa-solid fa-circle-exclamation me-1"></i> {{ searchError || localDateError }}
         </div>
       </div>
     </div>
@@ -358,11 +359,32 @@ export class BusSearchPanelComponent {
   @Output() swapCities = new EventEmitter<void>();
   @Output() search = new EventEmitter<void>();
 
+  localDateError: string | null = null;
+
+  get minJourneyDate(): string {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  onJourneyDateChange(value: string) {
+    this.localDateError = null;
+    this.journeyDateChange.emit(value);
+  }
+
   onSwapCities() {
     this.swapCities.emit();
   }
 
   onSearchSubmit() {
+    this.localDateError = null;
+    const minDate = this.minJourneyDate;
+    if (!this.journeyDate || this.journeyDate < minDate) {
+      this.localDateError = 'Journey date cannot be in the past. Please choose today or a future date.';
+      return;
+    }
     this.search.emit();
   }
 

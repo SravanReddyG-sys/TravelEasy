@@ -1,6 +1,7 @@
 package com.traveleasy.booking.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.traveleasy.booking.dto.HotelCancellationQuoteResponse;
 import com.traveleasy.booking.dto.HotelCancellationRequest;
 import com.traveleasy.booking.dto.HotelCancellationResponse;
 import com.traveleasy.booking.model.Booking;
@@ -264,10 +265,11 @@ public class HotelCancellationOrchestrationTest {
         for (int offset = 0; offset <= 4; offset++) {
             LocalDate candidate = nowIst.toLocalDate().plusDays(offset);
             LocalDateTime checkInDt = LocalDateTime.of(candidate, HotelCancellationPolicyService.STANDARD_CHECK_IN_TIME);
-            long hours = Duration.between(
+            Duration diff = Duration.between(
                     nowIst.atZone(HotelCancellationPolicyService.POLICY_ZONE_ID),
-                    checkInDt.atZone(HotelCancellationPolicyService.POLICY_ZONE_ID)).toHours();
-            if (hours >= minHoursInclusive && hours < maxHoursExclusive) {
+                    checkInDt.atZone(HotelCancellationPolicyService.POLICY_ZONE_ID));
+            long hours = diff.toHours();
+            if (!diff.isNegative() && !diff.isZero() && hours >= minHoursInclusive && hours < maxHoursExclusive) {
                 return candidate;
             }
         }
@@ -383,10 +385,10 @@ public class HotelCancellationOrchestrationTest {
     }
 
     @Test
-    @DisplayName("Zero refund (<24h or past check-in) never creates refund task or invokes payment-service even on replays")
+    @DisplayName("Zero refund (<24h before check-in) never creates refund task or invokes payment-service even on replays")
     @SuppressWarnings({"rawtypes"})
     void testZeroRefundNeverCallsPaymentService() {
-        LocalDate checkIn = LocalDate.now(HotelCancellationPolicyService.POLICY_ZONE_ID).minusDays(1);
+        LocalDate checkIn = findCheckInDateForWindow(0, 24);
         Booking b = Booking.builder()
                 .id(3L).bookingRef("BKG-HTL-ZERO-3").customerId(10L).serviceType("HOTEL").serviceId(77L)
                 .totalAmount(3200.0).status("CONFIRMED")
@@ -412,6 +414,30 @@ public class HotelCancellationOrchestrationTest {
 
         verify(refundTaskRepository, never()).save(any());
         verify(restTemplate, never()).exchange(contains("/api/payments/refund"), any(), any(), eq(Map.class));
+    }
+
+    @Test
+    @DisplayName("Option A: Hotel cancellation is rejected once 14:00 IST check-in time or checkout has passed")
+    void testPastCheckInCancellationRejected() {
+        LocalDate pastCheckIn = LocalDate.now(HotelCancellationPolicyService.POLICY_ZONE_ID).minusDays(1);
+        Booking activeStayPastCheckIn = Booking.builder()
+                .id(31L).bookingRef("BKG-HTL-PAST-31").customerId(10L).serviceType("HOTEL").serviceId(77L)
+                .totalAmount(3200.0).status("CONFIRMED")
+                .checkInDate(pastCheckIn).checkOutDate(pastCheckIn.plusDays(3))
+                .detailsJson("{\"checkInDate\":\"" + pastCheckIn + "\"}")
+                .build();
+        storedBooking.set(activeStayPastCheckIn);
+
+        org.springframework.web.server.ResponseStatusException ex = assertThrows(
+                org.springframework.web.server.ResponseStatusException.class,
+                () -> orchestrationService.cancelHotelBookingByRef("BKG-HTL-PAST-31", null, "Bearer cust-jwt", null, null)
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
+        assertEquals("CONFIRMED", storedBooking.get().getStatus());
+
+        HotelCancellationQuoteResponse quote = orchestrationService.getCancellationQuoteByRef(
+                "BKG-HTL-PAST-31", "Bearer cust-jwt", null, null);
+        assertFalse(quote.isCancellable());
     }
 
     @Test

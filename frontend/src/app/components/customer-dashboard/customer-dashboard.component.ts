@@ -2,7 +2,7 @@ import { Component, OnInit, OnDestroy } from '@angular/core';
 import { NotificationService } from '../../services/notification.service';
 import { FormattedNotification } from '../../models/notification.model';
 import { Subscription, timeout, finalize, filter, forkJoin, of } from 'rxjs';
-import { catchError } from 'rxjs/operators';
+import { catchError, take } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, NavigationEnd, Router, RouterModule } from '@angular/router';
@@ -10,6 +10,7 @@ import { AuthService } from '../../services/auth.service';
 import { BusService } from '../../services/bus.service';
 import { HotelService } from '../../services/hotel.service';
 import { BookingService } from '../../services/booking.service';
+import { PLATFORM_EXPERIENCE_CATEGORIES, PlatformExperienceCategory, PublicServiceReviewItem, TravellerReviewRecord } from '../../services/review.service';
 import { TravellerService } from '../../services/traveller.service';
 import { NewsletterService } from '../../services/newsletter.service';
 import { User } from '../../models/user.model';
@@ -39,6 +40,7 @@ import { BusSearchPanelComponent } from '../../features/traveller/bus-booking/co
 import { BusFilterPanelComponent } from '../../features/traveller/bus-booking/components/bus-filter-panel/bus-filter-panel.component';
 import { BusResultsListComponent } from '../../features/traveller/bus-booking/components/bus-results-list/bus-results-list.component';
 import { BusSeatPickerComponent } from '../../features/traveller/bus-booking/components/bus-seat-picker/bus-seat-picker.component';
+import { BusReviewsModalComponent } from '../../features/traveller/bus-booking/components/bus-reviews-modal/bus-reviews-modal.component';
 import { DestinationDetailsComponent } from '../../features/traveller/destination-details/destination-details.component';
 import { HotelSearchPanelComponent } from '../../features/traveller/hotel-booking/components/hotel-search-panel/hotel-search-panel.component';
 import { HotelFilterPanelComponent, PropertyTypeOption, AmenityOption } from '../../features/traveller/hotel-booking/components/hotel-filter-panel/hotel-filter-panel.component';
@@ -83,7 +85,22 @@ import {
   buildHotelBookingCardViewModel,
   resolveHotelCoverImageUrl
 } from '../../features/traveller/bookings/utils/hotel-booking-presenter.util';
+import {
+  evaluateBusBookingLifecycle,
+  extractBusTravelDateIsoFromBooking
+} from '../../features/traveller/bookings/utils/booking-lifecycle.util';
 import { DEFAULT_HOTEL_PLACEHOLDER, resolveImageUrl } from '../../shared/utils/image-url.util';
+import {
+  DEFAULT_BUS_PLACEHOLDER,
+  DEFAULT_DESTINATION_PLACEHOLDER,
+  SavedCardViewModel,
+  SavedCategoryCounts,
+  buildSavedCardViewModel,
+  computeSavedCategoryCounts,
+  extractPrimaryHotelHeroImageUrl,
+  filterFavouritesByCategory,
+  sortFavouritesMostRecentFirst
+} from '../../shared/utils/saved-items.util';
 
 export { Destination, DestinationAttraction };
 
@@ -100,6 +117,7 @@ export { Destination, DestinationAttraction };
     BusFilterPanelComponent,
     BusResultsListComponent,
     BusSeatPickerComponent,
+    BusReviewsModalComponent,
     DestinationDetailsComponent,
     HotelSearchPanelComponent,
     HotelFilterPanelComponent,
@@ -502,6 +520,165 @@ export { Destination, DestinationAttraction };
                 </div>
               </div>
             </div>
+
+            <!-- ==================== FEEDBACK & MY REVIEWS SECTION ==================== -->
+            <div *ngIf="currentUser?.role === 'ROLE_CUSTOMER'" class="row g-4 mt-1 align-items-stretch" id="traveller-reviews-section">
+              <!-- Prominent Platform-Wide Feedback Card -->
+              <div class="col-lg-5">
+                <div class="content-panel reviews-overview-panel bg-white rounded-4 p-4 border shadow-sm h-100 d-flex flex-column">
+                  <div class="d-flex justify-content-between align-items-start gap-2 mb-3 flex-shrink-0">
+                    <div class="d-flex align-items-center gap-2">
+                      <div class="icon-squircle bg-soft-blue text-primary d-flex align-items-center justify-content-center">
+                        <i class="fa-solid fa-comment-dots fs-5"></i>
+                      </div>
+                      <div>
+                        <h5 class="fw-bold text-navy mb-0">TravelEasy Feedback</h5>
+                        <small class="text-muted">Rate your overall experience with our platform</small>
+                      </div>
+                    </div>
+                    <span *ngIf="platformFeedbackReview?.verifiedTrip" class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-2 py-1 smaller fw-semibold">
+                      <i class="fa-solid fa-circle-check me-1"></i>Verified Traveller
+                    </span>
+                  </div>
+
+                  <ng-container *ngIf="platformFeedbackReview as pf; else noPlatformFeedbackTpl">
+                    <div class="p-3 rounded-4 bg-light border mb-3 flex-shrink-0">
+                      <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                        <div class="text-warning small" [attr.aria-label]="pf.rating + ' out of 5 stars'">
+                          <i *ngFor="let s of [1,2,3,4,5]" [class]="s <= pf.rating ? 'fa-solid fa-star me-1' : 'fa-regular fa-star text-muted me-1'"></i>
+                          <span class="fw-bold text-navy ms-1">{{ pf.rating }}/5</span>
+                        </div>
+                        <span class="badge bg-white text-secondary border smaller">{{ getExperienceCategoryLabel(pf.experienceCategory) }}</span>
+                      </div>
+                      <p class="small text-dark mb-2">"{{ pf.comment }}"</p>
+                      <div class="smaller text-muted">
+                        Submitted {{ pf.createdAt | date:'mediumDate' }}
+                        <span *ngIf="pf.updatedAt"> • Edited {{ pf.updatedAt | date:'mediumDate' }}</span>
+                      </div>
+                    </div>
+                  </ng-container>
+
+                  <ng-template #noPlatformFeedbackTpl>
+                    <div class="p-3 rounded-4 bg-light border border-dashed mb-3 flex-shrink-0">
+                      <p class="small text-secondary mb-0">
+                        Help us make TravelEasy better. Share how booking buses, hotels, payments, and support worked for you—you can update your feedback anytime.
+                      </p>
+                    </div>
+                  </ng-template>
+
+                  <!-- Pending Completed Trips Quick Prompts (Bounded & Independently Scrollable) -->
+                  <div *ngIf="pendingReviewBookings.length > 0" class="pending-reviews-wrap mb-3 d-flex flex-column">
+                    <div class="d-flex align-items-center justify-content-between mb-2 flex-shrink-0">
+                      <span class="smaller text-uppercase fw-bold text-muted">Awaiting Your Trip Review</span>
+                      <span class="badge rounded-pill bg-light text-navy border smaller">{{ pendingReviewBookings.length }}</span>
+                    </div>
+                    <div class="pending-reviews-scroll reviews-scroll-area d-flex flex-column gap-2">
+                      <div *ngFor="let pb of pendingReviewBookings" class="d-flex align-items-center justify-content-between gap-2 p-2 rounded-3 bg-light border flex-shrink-0">
+                        <div class="overflow-hidden">
+                          <div class="fw-semibold text-navy small text-truncate">{{ pb.displayTitle }}</div>
+                          <div class="smaller text-muted text-truncate">{{ pb.serviceType === 'BUS' ? 'Completed Bus Journey' : 'Completed Hotel Stay' }} • {{ pb.bookingRef }}</div>
+                        </div>
+                        <button type="button" class="btn btn-outline-primary btn-xs rounded-pill px-3 py-1 fw-semibold flex-shrink-0" (click)="openReviewModal(pb.raw)">
+                          Rate &amp; Review
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="mt-auto pt-2 flex-shrink-0">
+                    <button type="button" class="btn btn-primary rounded-pill fw-semibold w-100" (click)="openPlatformReviewModal()">
+                      <i class="fa-solid me-2" [ngClass]="platformFeedbackReview ? 'fa-pen-to-square' : 'fa-star'"></i>
+                      {{ platformFeedbackReview ? 'Edit TravelEasy Feedback' : 'Rate TravelEasy Platform' }}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- My Reviews History Panel (Bounded & Independently Scrollable) -->
+              <div class="col-lg-7">
+                <div class="content-panel reviews-overview-panel bg-white rounded-4 p-4 border shadow-sm h-100 d-flex flex-column">
+                  <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 flex-shrink-0">
+                    <div class="d-flex align-items-center gap-2">
+                      <div class="icon-squircle bg-soft-amber text-warning d-flex align-items-center justify-content-center">
+                        <i class="fa-solid fa-star fs-5"></i>
+                      </div>
+                      <div>
+                        <h5 class="fw-bold text-navy mb-0">
+                          My Reviews
+                          <span class="badge rounded-pill bg-light text-navy border ms-1 small">{{ myReviewsList.length }}</span>
+                        </h5>
+                        <small class="text-muted">Feedback submitted for your journeys, hotel stays &amp; TravelEasy</small>
+                      </div>
+                    </div>
+                    <a class="text-primary text-decoration-none fw-semibold small cursor-pointer" (click)="switchTab('my-bookings')">
+                      My Bookings <i class="fa-solid fa-angle-right ms-1"></i>
+                    </a>
+                  </div>
+
+                  <div *ngIf="isLoadingMyReviews" class="text-center py-4 text-muted small">
+                    <span class="spinner-border spinner-border-sm me-2 text-primary"></span>Loading your reviews...
+                  </div>
+
+                  <div *ngIf="!isLoadingMyReviews && myReviewsList.length > 0" class="my-reviews-scroll reviews-scroll-area d-flex flex-column gap-2">
+                    <div *ngFor="let rev of myReviewsList" class="p-3 rounded-4 border bg-light bg-opacity-50 flex-shrink-0">
+                      <div class="d-flex justify-content-between align-items-start gap-2 flex-wrap mb-1">
+                        <div>
+                          <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                            <span class="badge rounded-pill smaller"
+                                  [ngClass]="{
+                                    'bg-primary-subtle text-primary': rev.serviceType === 'BUS',
+                                    'bg-info-subtle text-info-emphasis': rev.serviceType === 'HOTEL',
+                                    'bg-dark-subtle text-dark': rev.serviceType === 'PLATFORM'
+                                  }">
+                              <i class="fa-solid me-1"
+                                 [ngClass]="{
+                                   'fa-bus': rev.serviceType === 'BUS',
+                                   'fa-hotel': rev.serviceType === 'HOTEL',
+                                   'fa-compass': rev.serviceType === 'PLATFORM'
+                                 }"></i>
+                              {{ rev.serviceType === 'PLATFORM' ? 'TravelEasy App' : (rev.serviceType === 'BUS' ? 'Bus Journey' : 'Hotel Stay') }}
+                            </span>
+                            <span *ngIf="rev.serviceType === 'PLATFORM' && rev.experienceCategory" class="badge bg-white text-secondary border smaller">
+                              {{ getExperienceCategoryLabel(rev.experienceCategory) }}
+                            </span>
+                            <span *ngIf="rev.verifiedTrip" class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 smaller">
+                              <i class="fa-solid fa-circle-check me-1"></i>{{ rev.serviceType === 'PLATFORM' ? 'Verified Traveller' : 'Verified Booking' }}
+                            </span>
+                          </div>
+                          <div class="fw-bold text-navy small">
+                            {{ rev.serviceTitle || (rev.serviceType === 'PLATFORM' ? 'TravelEasy Platform' : (rev.serviceType + ' #' + rev.serviceId)) }}
+                          </div>
+                          <div *ngIf="rev.bookingRef" class="smaller text-muted">Ref: {{ rev.bookingRef }}</div>
+                        </div>
+
+                        <div class="d-flex align-items-center gap-2">
+                          <div class="text-warning small text-nowrap">
+                            <i *ngFor="let s of [1,2,3,4,5]" [class]="s <= rev.rating ? 'fa-solid fa-star' : 'fa-regular fa-star text-muted'"></i>
+                          </div>
+                          <button type="button" class="btn btn-outline-primary btn-xs rounded-pill px-3 py-1 fw-semibold" (click)="openEditReviewModal(rev)">
+                            <i class="fa-regular fa-pen-to-square me-1"></i>Edit
+                          </button>
+                        </div>
+                      </div>
+
+                      <p class="small text-secondary mb-1 mt-1">"{{ rev.comment }}"</p>
+                      <div class="smaller text-muted">
+                        Posted {{ rev.createdAt | date:'mediumDate' }}
+                        <span *ngIf="rev.updatedAt"> • Edited {{ rev.updatedAt | date:'mediumDate' }}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div *ngIf="!isLoadingMyReviews && myReviewsList.length === 0" class="text-center py-4 text-muted">
+                    <i class="fa-regular fa-star fs-1 opacity-50 mb-2 d-block"></i>
+                    <p class="small mb-3">You haven't submitted any reviews yet. Review completed bus journeys or hotel stays from My Bookings, or share feedback on TravelEasy!</p>
+                    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-4 fw-semibold" (click)="openPlatformReviewModal()">
+                      Share TravelEasy Feedback
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
 
           <!-- #################### TAB: DESTINATION DETAILS #################### -->
@@ -679,6 +856,7 @@ export { Destination, DestinationAttraction };
                       (clearFilters)="clearAllBusFilters()"
                       (toggleSeats)="openBusSeatMap($event)"
                       (saveToFavourites)="saveBusToFavourites($event)"
+                      (viewReviews)="openBusReviewsModal($event)"
                       (seatToggled)="toggleSeatByNumber($event)"
                       (boardingPointChanged)="selectedBoardingPoint = $event"
                       (droppingPointChanged)="selectedDroppingPoint = $event"
@@ -905,9 +1083,14 @@ export { Destination, DestinationAttraction };
                       [selectedPropertyTypes]="hotelSelectedPropertyTypes"
                       [availableAmenities]="hotelAvailableAmenities"
                       [selectedAmenities]="hotelSelectedAmenities"
+                      [minRating]="hotelFilterMinRating"
+                      [countRating45]="hotelCountRating45"
+                      [countRating40]="hotelCountRating40"
+                      [countRating35]="hotelCountRating35"
                       (priceChange)="onHotelPriceChange($event)"
                       (propertyTypeChange)="onHotelPropertyTypeChange($event)"
                       (amenityChange)="onHotelAmenityChange($event)"
+                      (ratingChange)="onHotelRatingChange($event)"
                       (clearAll)="onHotelClearAllFilters()"
                     ></app-hotel-filter-panel>
                   </div>
@@ -993,48 +1176,183 @@ export { Destination, DestinationAttraction };
           </div>
 
           <!-- #################### TAB 4: SAVED (FAVOURITES) #################### -->
-          <div *ngIf="activeTab === 'favourites'">
+          <div *ngIf="activeTab === 'favourites'" class="saved-page-section">
             <ng-container *ngIf="currentUser; else guestFavouritesTab">
-              <div class="d-flex justify-content-between align-items-center mb-4">
-                <h4 class="fw-bold text-navy mb-0"><i class="fa-solid fa-heart text-danger me-2"></i>Saved Items</h4>
-                <div class="btn-group btn-group-sm">
-                  <button class="btn btn-outline-secondary" [class.active]="favouriteFilter === ''" (click)="filterFavourites('')">All</button>
-                  <button class="btn btn-outline-secondary" [class.active]="favouriteFilter === 'DESTINATION'" (click)="filterFavourites('DESTINATION')">Destinations</button>
-                  <button class="btn btn-outline-secondary" [class.active]="favouriteFilter === 'BUS'" (click)="filterFavourites('BUS')">Buses</button>
-                  <button class="btn btn-outline-secondary" [class.active]="favouriteFilter === 'HOTEL'" (click)="filterFavourites('HOTEL')">Hotels</button>
+              <!-- Page Header -->
+              <div class="saved-page-header mb-4">
+                <h3 class="fw-bold text-navy mb-1">Saved</h3>
+                <p class="text-muted mb-0">Your favourite destinations, buses and hotels, all in one place.</p>
+              </div>
+
+              <!-- Horizontal Category Filter Tabs with Dynamic Counts -->
+              <div class="saved-filter-bar d-flex align-items-center gap-2 mb-4 pb-1 overflow-x-auto"
+                   role="tablist"
+                   aria-label="Filter saved items by category">
+                <button type="button"
+                        class="saved-filter-tab"
+                        role="tab"
+                        [attr.aria-selected]="favouriteFilter === ''"
+                        [class.active]="favouriteFilter === ''"
+                        (click)="filterFavourites('')">
+                  <span>All</span>
+                  <span class="saved-filter-count">{{ savedCategoryCounts.all }}</span>
+                </button>
+                <button type="button"
+                        class="saved-filter-tab"
+                        role="tab"
+                        [attr.aria-selected]="favouriteFilter === 'DESTINATION'"
+                        [class.active]="favouriteFilter === 'DESTINATION'"
+                        (click)="filterFavourites('DESTINATION')">
+                  <span>Destinations</span>
+                  <span class="saved-filter-count">{{ savedCategoryCounts.destination }}</span>
+                </button>
+                <button type="button"
+                        class="saved-filter-tab"
+                        role="tab"
+                        [attr.aria-selected]="favouriteFilter === 'BUS'"
+                        [class.active]="favouriteFilter === 'BUS'"
+                        (click)="filterFavourites('BUS')">
+                  <span>Buses</span>
+                  <span class="saved-filter-count">{{ savedCategoryCounts.bus }}</span>
+                </button>
+                <button type="button"
+                        class="saved-filter-tab"
+                        role="tab"
+                        [attr.aria-selected]="favouriteFilter === 'HOTEL'"
+                        [class.active]="favouriteFilter === 'HOTEL'"
+                        (click)="filterFavourites('HOTEL')">
+                  <span>Hotels</span>
+                  <span class="saved-filter-count">{{ savedCategoryCounts.hotel }}</span>
+                </button>
+              </div>
+
+              <!-- Loading State: Skeleton Cards Matching 3 / 2 / 1 Grid -->
+              <div *ngIf="isLoadingFavourites"
+                   class="row g-4"
+                   aria-busy="true"
+                   aria-label="Loading saved items">
+                <div *ngFor="let skeleton of savedSkeletonPlaceholders" class="col-12 col-md-6 col-lg-4">
+                  <div class="saved-visual-card saved-skeleton-card bg-white rounded-4 h-100 d-flex flex-column overflow-hidden">
+                    <div class="saved-card-media saved-skeleton-shimmer"></div>
+                    <div class="saved-card-body p-3 p-xl-4 d-flex flex-column flex-grow-1">
+                      <div class="saved-skeleton-pill saved-skeleton-shimmer mb-3"></div>
+                      <div class="saved-skeleton-title saved-skeleton-shimmer mb-2"></div>
+                      <div class="saved-skeleton-line saved-skeleton-shimmer mb-2"></div>
+                      <div class="saved-skeleton-line saved-skeleton-line-short saved-skeleton-shimmer mb-3"></div>
+                      <div class="mt-auto pt-2">
+                        <div class="saved-skeleton-btn saved-skeleton-shimmer"></div>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div *ngIf="filteredFavouritesList.length === 0" class="alert alert-info rounded-4 border-0 p-4 text-center shadow-sm">
-                <i class="fa-regular fa-heart fs-2 mb-2 opacity-50"></i>
-                <p class="mb-0">No saved items found{{ favouriteFilter ? ' in this category' : '' }}. Bookmark destinations, buses, or hotels to access them quickly anytime!</p>
+              <!-- Error State with Retry Action -->
+              <div *ngIf="!isLoadingFavourites && favouritesLoadError"
+                   class="saved-state-card bg-white rounded-4 border p-4 p-md-5 text-center shadow-sm"
+                   role="alert">
+                <div class="saved-state-icon saved-state-icon-error mx-auto mb-3">
+                  <i class="fa-solid fa-triangle-exclamation fs-4"></i>
+                </div>
+                <h5 class="fw-bold text-navy mb-2">Couldn't load saved items</h5>
+                <p class="text-muted small mb-4 mx-auto" style="max-width: 420px;">
+                  {{ favouritesLoadError }}
+                </p>
+                <button type="button"
+                        class="btn saved-primary-btn rounded-pill px-4 fw-semibold"
+                        (click)="loadFavourites()">
+                  <i class="fa-solid fa-rotate-right me-2"></i>Try Again
+                </button>
               </div>
 
-              <div class="row g-3">
-                <div *ngFor="let f of filteredFavouritesList" class="col-md-6">
-                  <div class="card bg-white rounded-4 border shadow-sm p-3 h-100 d-flex flex-column justify-content-between">
-                    <div class="d-flex justify-content-between align-items-start mb-2">
-                      <div>
-                        <span class="badge bg-light text-secondary border small mb-1">{{ f.itemType }}</span>
-                        <h6 class="fw-bold text-navy mb-1">{{ f.title }}</h6>
-                        <small class="text-muted">{{ f.subtitle }}</small>
+              <!-- Empty State (Category-Specific with Relevant Exploration CTA) -->
+              <div *ngIf="!isLoadingFavourites && !favouritesLoadError && filteredSavedCards.length === 0"
+                   class="saved-state-card bg-white rounded-4 border p-4 p-md-5 text-center shadow-sm">
+                <div class="saved-state-icon saved-state-icon-cyan mx-auto mb-3">
+                  <i [class]="savedEmptyStateConfig.icon + ' fs-4'"></i>
+                </div>
+                <h5 class="fw-bold text-navy mb-2">{{ savedEmptyStateConfig.title }}</h5>
+                <p class="text-muted small mb-4 mx-auto" style="max-width: 420px;">
+                  {{ savedEmptyStateConfig.message }}
+                </p>
+                <button type="button"
+                        class="btn saved-primary-btn rounded-pill px-4 fw-semibold"
+                        (click)="exploreFromSavedEmpty(favouriteFilter)">
+                  {{ savedEmptyStateConfig.ctaLabel }}
+                </button>
+              </div>
+
+              <!-- Visual Card Grid (3 Desktop / 2 Tablet / 1 Mobile) -->
+              <div *ngIf="!isLoadingFavourites && !favouritesLoadError && filteredSavedCards.length > 0"
+                   class="row g-4">
+                <div *ngFor="let card of filteredSavedCards; trackBy: trackSavedCardById"
+                     class="col-12 col-md-6 col-lg-4">
+                  <article class="saved-visual-card bg-white rounded-4 h-100 d-flex flex-column overflow-hidden">
+                    <!-- Card Image + Top-Right Remove Heart Button -->
+                    <div class="saved-card-media position-relative overflow-hidden">
+                      <img [src]="card.imageUrl"
+                           [alt]="card.title"
+                           class="saved-card-img"
+                           loading="lazy"
+                           (error)="onSavedCardImageError($event, card)">
+                      <button type="button"
+                              class="saved-heart-btn"
+                              [disabled]="removingFavouriteIds.has(card.id)"
+                              (click)="removeSavedCard($event, card)"
+                              title="Remove from Saved"
+                              [attr.aria-label]="'Remove ' + card.title + ' from Saved'">
+                        <i *ngIf="!removingFavouriteIds.has(card.id)" class="fa-solid fa-heart text-danger"></i>
+                        <i *ngIf="removingFavouriteIds.has(card.id)" class="fa-solid fa-spinner fa-spin text-muted small"></i>
+                      </button>
+                    </div>
+
+                    <!-- Card Content -->
+                    <div class="saved-card-body p-3 p-xl-4 d-flex flex-column flex-grow-1">
+                      <span class="saved-category-label align-self-start mb-2">{{ card.categoryLabel }}</span>
+
+                      <!-- Destination Content -->
+                      <ng-container *ngIf="card.categoryKey === 'DESTINATION'">
+                        <h5 class="saved-card-title fw-bold text-navy mb-2">{{ card.title }}</h5>
+                        <div *ngIf="card.subtitleTags.length > 0" class="d-flex flex-wrap gap-1 mb-2">
+                          <span *ngFor="let tag of card.subtitleTags" class="saved-tag-chip">{{ tag }}</span>
+                        </div>
+                        <p *ngIf="card.description" class="saved-card-desc text-muted small mb-0">
+                          {{ card.description }}
+                        </p>
+                      </ng-container>
+
+                      <!-- Bus Content -->
+                      <ng-container *ngIf="card.categoryKey === 'BUS'">
+                        <h5 class="saved-card-title fw-bold text-navy mb-2">{{ card.title }}</h5>
+                        <div *ngIf="card.routeText" class="saved-card-meta d-flex align-items-center gap-2 text-navy fw-semibold small mb-2">
+                          <i class="fa-solid fa-route saved-meta-icon"></i>
+                          <span class="text-truncate">{{ card.routeText }}</span>
+                        </div>
+                        <div *ngIf="card.busType" class="saved-card-meta d-flex align-items-center gap-2 text-muted small mb-0">
+                          <i class="fa-solid fa-bus saved-meta-icon"></i>
+                          <span class="text-truncate">{{ card.busType }}</span>
+                        </div>
+                      </ng-container>
+
+                      <!-- Hotel Content -->
+                      <ng-container *ngIf="card.categoryKey === 'HOTEL'">
+                        <h5 class="saved-card-title fw-bold text-navy mb-2">{{ card.title }}</h5>
+                        <div *ngIf="card.location" class="saved-card-meta d-flex align-items-start gap-2 text-muted small mb-0">
+                          <i class="fa-solid fa-location-dot saved-meta-icon mt-1"></i>
+                          <span class="saved-location-text">{{ card.location }}</span>
+                        </div>
+                      </ng-container>
+
+                      <!-- Bottom-Aligned Full-Width Cyan Primary Action -->
+                      <div class="mt-auto pt-3">
+                        <button type="button"
+                                class="btn saved-primary-btn w-100 rounded-3 fw-semibold"
+                                (click)="openSavedItem(card.raw)">
+                          {{ card.actionLabel }}
+                        </button>
                       </div>
-                      <button class="btn btn-link text-danger p-0 border-0" (click)="removeFavourite(f.id)" title="Remove from Saved" aria-label="Remove from Saved">
-                        <i class="fa-solid fa-trash-can"></i>
-                      </button>
                     </div>
-                    <div class="pt-2 border-top d-flex justify-content-end">
-                      <button *ngIf="f.itemType === 'BUS' || f.itemType === 'ROUTE'" class="btn btn-primary btn-sm rounded-pill px-3" (click)="openSavedItem(f)">
-                        <i class="fa-solid fa-bus me-1"></i>Search Buses
-                      </button>
-                      <button *ngIf="f.itemType === 'HOTEL'" class="btn btn-primary btn-sm rounded-pill px-3" (click)="openSavedItem(f)">
-                        <i class="fa-solid fa-hotel me-1"></i>View Hotel
-                      </button>
-                      <button *ngIf="f.itemType === 'DESTINATION'" class="btn btn-primary btn-sm rounded-pill px-3" (click)="openSavedItem(f)">
-                        <i class="fa-solid fa-location-dot me-1"></i>View Destination
-                      </button>
-                    </div>
-                  </div>
+                  </article>
                 </div>
               </div>
             </ng-container>
@@ -2251,15 +2569,27 @@ export { Destination, DestinationAttraction };
         <div class="modal-dialog modal-dialog-centered">
           <div class="modal-content rounded-4 border-0 shadow">
             <div class="modal-header bg-primary text-white">
-              <h5 id="reviewModalTitle" class="modal-title fw-bold"><i class="fa-solid fa-star me-2"></i>Rate &amp; Review</h5>
+              <h5 id="reviewModalTitle" class="modal-title fw-bold">
+                <i class="fa-solid fa-star me-2"></i>{{ reviewModalHeading }}
+              </h5>
               <button type="button" class="btn-close btn-close-white" aria-label="Close review dialog" [disabled]="isSubmittingReview" (click)="closeReviewModal()"></button>
             </div>
             <div class="modal-body p-4">
-              <h6 class="fw-bold text-navy mb-1">{{ reviewBooking?.serviceTitle }}</h6>
-              <p *ngIf="reviewBooking?.bookingRef" class="text-muted smaller mb-3">Booking Ref: {{ reviewBooking.bookingRef }}</p>
+              <h6 class="fw-bold text-navy mb-1">
+                {{ reviewMode === 'PLATFORM' ? 'TravelEasy Application Feedback' : (reviewBooking?.serviceTitle || 'Trip Review') }}
+              </h6>
+              <p *ngIf="reviewMode === 'SERVICE' && reviewBooking?.bookingRef" class="text-muted smaller mb-3">Booking Ref: {{ reviewBooking.bookingRef }}</p>
+              <p *ngIf="reviewMode === 'PLATFORM'" class="text-muted smaller mb-3">Tell us about your overall booking, payment, and support experience on TravelEasy.</p>
 
               <div *ngIf="reviewError" class="alert alert-danger py-2 px-3 small rounded-3 mb-3" role="alert">
                 <i class="fa-solid fa-circle-exclamation me-2"></i>{{ reviewError }}
+              </div>
+
+              <div *ngIf="reviewMode === 'PLATFORM'" class="mb-3">
+                <label for="reviewCategorySelect" class="form-label fw-bold small mb-1">Feedback Area</label>
+                <select id="reviewCategorySelect" class="form-select rounded-3" [(ngModel)]="reviewExperienceCategory" [disabled]="isSubmittingReview">
+                  <option *ngFor="let cat of platformExperienceCategories" [value]="cat.value">{{ cat.label }}</option>
+                </select>
               </div>
 
               <div class="mb-3">
@@ -2295,7 +2625,7 @@ export { Destination, DestinationAttraction };
                   maxlength="1000"
                   [(ngModel)]="reviewComment"
                   (input)="reviewError = ''"
-                  placeholder="Share details of your experience..."
+                  [placeholder]="reviewMode === 'PLATFORM' ? 'Share what worked well or what we can improve on TravelEasy...' : 'Share details of your journey or stay...'"
                 ></textarea>
               </div>
 
@@ -2306,7 +2636,7 @@ export { Destination, DestinationAttraction };
                 (click)="submitReview()"
               >
                 <span *ngIf="isSubmittingReview" class="spinner-border spinner-border-sm me-2"></span>
-                {{ isSubmittingReview ? 'Submitting Review...' : 'Submit Review' }}
+                {{ isSubmittingReview ? (editingReviewId ? 'Updating Review...' : 'Submitting Review...') : (editingReviewId ? 'Save Changes' : 'Submit Review') }}
               </button>
             </div>
           </div>
@@ -2320,6 +2650,7 @@ export { Destination, DestinationAttraction };
         [showCancelModal]="showCancelConfirmModal"
         [bookingToCancel]="bookingToCancel"
         [isCancelling]="isCancellingBooking"
+        [isReviewed]="isBookingRefReviewed(selectedBookingDetails?.bookingRef)"
         (closeDetails)="closeBookingDetails()"
         (promptCancel)="promptCancelBooking($event)"
         (closeCancel)="closeCancelConfirmModal()"
@@ -2337,7 +2668,9 @@ export { Destination, DestinationAttraction };
         [reviews]="selectedHotelReviews"
         [isLoadingDetails]="isLoadingHotelModalDetails"
         [detailsError]="hotelModalDetailsError"
+        [isReviewed]="isBookingRefReviewed(selectedHotelBookingCard?.bookingRef)"
         (closeDetails)="closeHotelBookingDetails()"
+        (rateReview)="closeHotelBookingDetails(); openReviewModal($event)"
       ></app-hotel-booking-details-modal>
 
       <!-- ==================== DEDICATED HOTEL CANCELLATION MODAL ==================== -->
@@ -2349,6 +2682,17 @@ export { Destination, DestinationAttraction };
         (viewBookingAfterCancel)="onHotelCancellationCompletedViewBookings($event)"
         (refreshBookings)="loadMyBookings()"
       ></app-hotel-cancellation-modal>
+
+      <!-- ==================== BUS PASSENGER REVIEWS MODAL ==================== -->
+      <app-bus-reviews-modal
+        [showModal]="showBusReviewsModal"
+        [busTitle]="busReviewsModalTitle"
+        [reviews]="selectedBusReviews"
+        [isLoading]="isLoadingBusReviews"
+        [errorMessage]="busReviewsError"
+        (closeModal)="closeBusReviewsModal()"
+        (retryLoad)="reloadSelectedBusReviews()"
+      ></app-bus-reviews-modal>
 
     </div>
   `,
@@ -2583,6 +2927,255 @@ export { Destination, DestinationAttraction };
       justify-content: center;
       flex-shrink: 0;
     }
+
+    /* Bounded Dashboard Feedback & My Reviews Panels */
+    .reviews-overview-panel {
+      max-height: 460px;
+      overflow: hidden;
+    }
+    .pending-reviews-wrap {
+      flex: 1 1 auto;
+      min-height: 0;
+    }
+    .reviews-scroll-area {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding-right: 6px;
+      scrollbar-width: thin;
+      scrollbar-color: #CBD5E1 transparent;
+    }
+    .pending-reviews-scroll {
+      max-height: 175px;
+    }
+    .my-reviews-scroll {
+      max-height: 345px;
+    }
+    .reviews-scroll-area::-webkit-scrollbar {
+      width: 6px;
+    }
+    .reviews-scroll-area::-webkit-scrollbar-thumb {
+      background-color: #CBD5E1;
+      border-radius: 999px;
+    }
+    .reviews-scroll-area::-webkit-scrollbar-track {
+      background: transparent;
+    }
+
+    /* Saved Page (Option B Visual Card Grid) */
+    .saved-filter-bar {
+      scrollbar-width: none;
+    }
+    .saved-filter-bar::-webkit-scrollbar {
+      display: none;
+    }
+    .saved-filter-tab {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 16px;
+      border-radius: 999px;
+      border: 1px solid #CBD5E1;
+      background-color: #FFFFFF;
+      color: #475569;
+      font-weight: 600;
+      font-size: 0.9rem;
+      white-space: nowrap;
+      transition: all 0.18s ease;
+      cursor: pointer;
+    }
+    .saved-filter-tab:hover {
+      border-color: #0891B2;
+      color: #0891B2;
+      background-color: #ECFEFF;
+    }
+    .saved-filter-tab.active {
+      background-color: #0891B2;
+      border-color: #0891B2;
+      color: #FFFFFF;
+      box-shadow: 0 4px 12px rgba(8, 145, 178, 0.22);
+    }
+    .saved-filter-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      background-color: #F1F5F9;
+      color: #334155;
+      transition: all 0.18s ease;
+    }
+    .saved-filter-tab.active .saved-filter-count {
+      background-color: rgba(255, 255, 255, 0.22);
+      color: #FFFFFF;
+    }
+    .saved-visual-card {
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .saved-visual-card:hover {
+      transform: translateY(-3px);
+      border-color: #BAE6FD;
+      box-shadow: 0 12px 28px rgba(8, 145, 178, 0.11);
+    }
+    .saved-skeleton-card:hover {
+      transform: none;
+      border-color: var(--border-subtle);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+    }
+    .saved-card-media {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      background-color: #F1F5F9;
+    }
+    .saved-card-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.3s ease;
+    }
+    .saved-visual-card:hover .saved-card-img {
+      transform: scale(1.03);
+    }
+    .saved-heart-btn {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 1px solid rgba(226, 234, 244, 0.9);
+      background-color: rgba(255, 255, 255, 0.96);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+      cursor: pointer;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+    }
+    .saved-heart-btn:hover:not(:disabled) {
+      transform: scale(1.08);
+      background-color: #FFFFFF;
+      box-shadow: 0 6px 16px rgba(239, 68, 68, 0.22);
+    }
+    .saved-heart-btn:disabled {
+      cursor: wait;
+      opacity: 0.78;
+    }
+    .saved-category-label {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #0E7490;
+      background-color: #ECFEFF;
+      border: 1px solid #CFFAFE;
+      border-radius: 999px;
+      padding: 3px 10px;
+    }
+    .saved-card-title {
+      font-size: 1.08rem;
+      line-height: 1.32;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .saved-tag-chip {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #475569;
+      background-color: #F1F5F9;
+      border-radius: 999px;
+      padding: 3px 9px;
+    }
+    .saved-card-desc,
+    .saved-location-text {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      line-height: 1.45;
+    }
+    .saved-meta-icon {
+      color: #0891B2;
+      width: 15px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .saved-primary-btn {
+      background-color: #0891B2;
+      border-color: #0891B2;
+      color: #FFFFFF;
+      padding: 10px 18px;
+      font-size: 0.9rem;
+      transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .saved-primary-btn:hover,
+    .saved-primary-btn:focus-visible {
+      background-color: #0E7490;
+      border-color: #0E7490;
+      color: #FFFFFF;
+      box-shadow: 0 4px 12px rgba(8, 145, 178, 0.24);
+    }
+    .saved-state-card {
+      border-color: var(--border-subtle) !important;
+    }
+    .saved-state-icon {
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .saved-state-icon-cyan {
+      background-color: #ECFEFF;
+      color: #0891B2;
+    }
+    .saved-state-icon-error {
+      background-color: #FEF2F2;
+      color: #DC2626;
+    }
+    .saved-skeleton-shimmer {
+      background: linear-gradient(90deg, #EEF2F7 25%, #F8FAFC 50%, #EEF2F7 75%);
+      background-size: 200% 100%;
+      animation: savedSkeletonShimmer 1.4s ease-in-out infinite;
+    }
+    .saved-skeleton-pill {
+      width: 82px;
+      height: 22px;
+      border-radius: 999px;
+    }
+    .saved-skeleton-title {
+      width: 72%;
+      height: 20px;
+      border-radius: 6px;
+    }
+    .saved-skeleton-line {
+      width: 90%;
+      height: 14px;
+      border-radius: 6px;
+    }
+    .saved-skeleton-line-short {
+      width: 58%;
+    }
+    .saved-skeleton-btn {
+      width: 100%;
+      height: 40px;
+      border-radius: 8px;
+    }
+    @keyframes savedSkeletonShimmer {
+      0% { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
   `]
 })
 export class CustomerDashboardComponent implements OnInit, OnDestroy {
@@ -2606,7 +3199,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   // Bus Search & Results State
   busOrigin = 'Bengaluru';
   busDestination = 'Hyderabad';
-  busDate = new Date().toISOString().split('T')[0];
+  busDate = this.getTodayLocalIso();
   busesSearched = false;
   isSearchingBuses = false;
   busSearchError: string | null = null;
@@ -2722,6 +3315,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   hotelSelectedPropertyTypes: string[] = [];
   hotelAvailableAmenities: AmenityOption[] = [];
   hotelSelectedAmenities: string[] = [];
+  hotelFilterMinRating = 0;
 
   // Checkout State
   showCheckoutModal = false;
@@ -2767,21 +3361,42 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   private hotelBookingsEnrichmentSub: Subscription | null = null;
   private hotelModalEnrichmentSub: Subscription | null = null;
   private hotelCancellationRefreshSub: Subscription | null = null;
+  private savedMediaEnrichmentSub: Subscription | null = null;
+  private savedBusScheduleImageCache: Record<number, string> = {};
+  private attemptedSavedHotelIds = new Set<number>();
+  private attemptedSavedScheduleIds = new Set<number>();
+  private attemptedSavedBusIds = new Set<number>();
   bookingToCancel: any = null;
   showCancelConfirmModal = false;
   isCancellingBooking = false;
   isLoadingBookings = false;
   bookingsError: string | null = null;
 
+  // Bus Passenger Reviews Modal State
+  showBusReviewsModal = false;
+  busReviewsModalTitle = '';
+  selectedBusReviewsBusId: number | null = null;
+  selectedBusReviews: PublicServiceReviewItem[] = [];
+  isLoadingBusReviews = false;
+  busReviewsError: string | null = null;
+  private busReviewsSub: Subscription | null = null;
+
   // Review Modal State
   showReviewModal = false;
   reviewBooking: any = null;
+  reviewMode: 'SERVICE' | 'PLATFORM' = 'SERVICE';
+  editingReviewId: number | null = null;
+  reviewExperienceCategory: PlatformExperienceCategory = 'OVERALL';
+  platformExperienceCategories = PLATFORM_EXPERIENCE_CATEGORIES;
   reviewRating = 5;
   hoverReviewRating = 0;
   reviewComment = '';
   isSubmittingReview = false;
   reviewError = '';
   reviewedBookingRefs: string[] = [];
+  myReviewsList: TravellerReviewRecord[] = [];
+  pendingReviewBookings: any[] = [];
+  isLoadingMyReviews = false;
 
   // Traveller Service State
   dashboardData: any = null;
@@ -2871,18 +3486,58 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   revealedCoTravellerIds: Record<number, boolean> = {};
   favouritesList: any[] = [];
   favouriteFilter = '';
+  isLoadingFavourites = false;
+  favouritesLoadError: string | null = null;
+  removingFavouriteIds = new Set<number>();
+  readonly savedSkeletonPlaceholders = [1, 2, 3, 4, 5, 6];
+  savedCategoryCounts: SavedCategoryCounts = { all: 0, destination: 0, bus: 0, hotel: 0 };
+  private cachedSavedCards: SavedCardViewModel[] = [];
   private favouritesLoaded = false;
   private cachedSavedHotelIds: number[] = [];
   private cachedSavedBusIds: number[] = [];
 
   get filteredFavouritesList(): any[] {
+    return filterFavouritesByCategory(this.favouritesList, this.favouriteFilter);
+  }
+
+  get filteredSavedCards(): SavedCardViewModel[] {
     if (!this.favouriteFilter) {
-      return this.favouritesList;
+      return this.cachedSavedCards;
     }
-    if (this.favouriteFilter === 'BUS') {
-      return this.favouritesList.filter((f: any) => f.itemType === 'BUS' || f.itemType === 'ROUTE');
+    return this.cachedSavedCards.filter(card => card.categoryKey === this.favouriteFilter);
+  }
+
+  get savedEmptyStateConfig(): { icon: string; title: string; message: string; ctaLabel: string } {
+    switch (this.favouriteFilter) {
+      case 'DESTINATION':
+        return {
+          icon: 'fa-solid fa-compass',
+          title: 'No saved destinations',
+          message: 'Bookmark your favourite getaways and travel guides to revisit them anytime.',
+          ctaLabel: 'Explore Destinations'
+        };
+      case 'BUS':
+        return {
+          icon: 'fa-solid fa-bus',
+          title: 'No saved bus routes',
+          message: 'Save preferred operators and frequent routes for faster repeat searches.',
+          ctaLabel: 'Explore Buses'
+        };
+      case 'HOTEL':
+        return {
+          icon: 'fa-solid fa-hotel',
+          title: 'No saved hotels',
+          message: 'Tap the heart icon on hotels while browsing to keep track of stays you love.',
+          ctaLabel: 'Explore Hotels'
+        };
+      default:
+        return {
+          icon: 'fa-regular fa-heart',
+          title: 'No saved items yet',
+          message: 'Bookmark destinations, buses, or hotels to find them all in one place.',
+          ctaLabel: 'Explore Destinations'
+        };
     }
-    return this.favouritesList.filter((f: any) => f.itemType === this.favouriteFilter);
   }
 
   get savedHotelIds(): number[] {
@@ -2935,6 +3590,8 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
           this.favouritesList = [];
           this.displaySavedItems = [];
           this.reviewedBookingRefs = [];
+          this.myReviewsList = [];
+          this.pendingReviewBookings = [];
           this.profileData = null;
           this.profileModel = {};
           this.coTravellersList = [];
@@ -2946,6 +3603,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
             this.loadProfile();
             this.loadPreferences();
             this.loadCoTravellers();
+            this.loadReviewedBookingRefs();
           }
         }
       })
@@ -3036,11 +3694,14 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       }
     });
 
-    // Cache bus fleet amenities from BUS microservice
+    // Cache bus fleet amenities & exterior images from BUS microservice
     this.busService.getAllBuses().subscribe({
       next: (buses) => {
         if (Array.isArray(buses)) {
           buses.forEach(b => this.busFleetMap.set(b.id, b));
+          if (this.favouritesList.length > 0) {
+            this.syncSavedStateFromList();
+          }
         }
       },
       error: () => {}
@@ -3070,6 +3731,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     this.hotelBookingsEnrichmentSub?.unsubscribe();
     this.hotelModalEnrichmentSub?.unsubscribe();
     this.hotelCancellationRefreshSub?.unsubscribe();
+    this.savedMediaEnrichmentSub?.unsubscribe();
   }
 
   showDashboardNotice(type: 'success' | 'info' | 'danger', message: string, durationMs: number = 5000) {
@@ -3146,11 +3808,11 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     if (tab === 'dashboard') {
       this.loadDashboardData();
       this.loadMyBookings();
-      this.loadFavourites();
+      this.loadFavourites(!this.favouritesLoaded);
     } else if (tab === 'my-bookings') {
       this.loadMyBookings();
     } else if (tab === 'favourites') {
-      this.loadFavourites();
+      this.loadFavourites(!this.favouritesLoaded || !!this.favouritesLoadError);
     } else if (tab === 'profile') {
       this.loadProfile();
       this.loadPreferences();
@@ -3333,19 +3995,82 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     }
   }
 
-  findBusesToDestination(destName: string) {
-    if (this.busOrigin.trim().toLowerCase() === destName.trim().toLowerCase()) {
-      this.busOrigin = destName.trim().toLowerCase() === 'bengaluru' ? 'Hyderabad' : 'Bengaluru';
+  private resolveDestinationBusOrigin(destination: string, profileCity?: string | null): string {
+    const destLower = (destination || '').trim().toLowerCase();
+    const cleanedProfileCity = (profileCity || '').trim();
+    if (cleanedProfileCity && cleanedProfileCity.toLowerCase() !== destLower) {
+      return cleanedProfileCity;
     }
-    this.busDestination = destName;
-    this.switchTab('bus');
-    this.onSearchBuses();
+    const existingOrigin = (this.busOrigin || '').trim();
+    if (existingOrigin && existingOrigin.toLowerCase() !== destLower) {
+      return existingOrigin;
+    }
+    return destLower === 'bengaluru' ? 'Hyderabad' : 'Bengaluru';
+  }
+
+  private navigateToBusSearchForDestination(origin: string, destination: string, journeyDate: string) {
+    this.busOrigin = origin;
+    this.busDestination = destination;
+    this.busDate = journeyDate;
+    this.activeTab = 'bus';
+    this.busViewMode = 'results';
+    this.router.navigate(['/customer/buses'], {
+      queryParams: {
+        from: origin,
+        to: destination,
+        date: journeyDate
+      }
+    });
+  }
+
+  findBusesToDestination(destName: string) {
+    const destination = (destName || '').trim() || this.selectedDestination?.name || 'Hyderabad';
+    const tomorrowIso = this.addDaysIso(this.getTodayLocalIso(), 1);
+    const cachedProfile = this.profileData || this.travellerService.getCachedProfile();
+    const knownCity = (cachedProfile?.city || this.profileModel?.city || '').trim();
+
+    if (knownCity || !this.currentUser || this.currentUser.role !== 'ROLE_CUSTOMER' || cachedProfile) {
+      const origin = this.resolveDestinationBusOrigin(destination, knownCity);
+      this.navigateToBusSearchForDestination(origin, destination, tomorrowIso);
+      return;
+    }
+
+    this.travellerService.getProfile().pipe(
+      take(1),
+      catchError(() => of(null))
+    ).subscribe(profile => {
+      if (profile) {
+        this.profileData = profile;
+      }
+      const origin = this.resolveDestinationBusOrigin(destination, profile?.city || this.profileModel?.city);
+      this.navigateToBusSearchForDestination(origin, destination, tomorrowIso);
+    });
   }
 
   findHotelsInDestination(destName: string) {
-    this.hotelCity = destName;
-    this.switchTab('hotel');
-    this.onSearchHotels();
+    const destination = (destName || '').trim() || this.selectedDestination?.name || 'Hyderabad';
+    const checkIn = this.addDaysIso(this.getTodayLocalIso(), 1);
+    const checkOut = this.addDaysIso(checkIn, 1);
+    const rooms = this.hotelRoomsCount >= 1 ? this.hotelRoomsCount : 1;
+    const adults = this.hotelAdultsCount >= 1 ? this.hotelAdultsCount : 2;
+    const children = this.hotelChildrenCount >= 0 ? this.hotelChildrenCount : 0;
+
+    this.hotelCity = destination;
+    this.checkInDate = checkIn;
+    this.checkOutDate = checkOut;
+    this.activeTab = 'hotel';
+    this.hotelBookingStage = 'search';
+
+    this.router.navigate(['/customer/hotels'], {
+      queryParams: {
+        city: destination,
+        checkIn,
+        checkOut,
+        rooms,
+        adults,
+        children
+      }
+    });
   }
 
   scrollOrFocusDestinations() {
@@ -3626,8 +4351,9 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   searchQuickRoute(origin: string, dest: string) {
     this.busOrigin = origin;
     this.busDestination = dest;
-    if (!this.busDate) {
-      this.busDate = new Date().toISOString().split('T')[0];
+    const todayIso = this.getTodayLocalIso();
+    if (!this.busDate || this.busDate < todayIso) {
+      this.busDate = todayIso;
     }
     this.onSearchBuses();
   }
@@ -3646,8 +4372,13 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       this.busSearchError = 'Origin and destination cities cannot be the same.';
       return;
     }
+    const todayIso = this.getTodayLocalIso();
     if (!this.busDate) {
       this.busSearchError = 'Please select a valid journey date.';
+      return;
+    }
+    if (this.busDate < todayIso) {
+      this.busSearchError = 'Journey date cannot be in the past. Please choose today or a future date.';
       return;
     }
 
@@ -3658,26 +4389,11 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
 
     this.busService.searchBuses(this.busOrigin.trim(), this.busDestination.trim(), this.busDate).subscribe({
       next: (res) => {
-        const DEMO_RATINGS = [
-          { rating: 4.5, reviews: 150 },
-          { rating: 4.2, reviews: 98 },
-          { rating: 4.7, reviews: 215 },
-          { rating: 4.3, reviews: 124 },
-          { rating: 4.6, reviews: 186 },
-          { rating: 4.8, reviews: 240 },
-          { rating: 4.4, reviews: 112 },
-          { rating: 4.1, reviews: 85 }
-        ];
-
-        this.busResults = (res || []).map((b: any, idx: number) => {
-          const hash = Math.abs((b.id || idx)) % DEMO_RATINGS.length;
-          const demo = DEMO_RATINGS[hash];
-          return {
-            ...b,
-            rating: b.rating ?? demo.rating,
-            reviewCount: b.reviewCount ?? demo.reviews
-          };
-        });
+        this.busResults = (res || []).map((b: any) => ({
+          ...b,
+          rating: b?.rating ?? null,
+          reviewCount: Number(b?.reviewCount || 0)
+        }));
         this.busesSearched = true;
         this.isSearchingBuses = false;
         this.rebuildFavouriteLookups();
@@ -4139,15 +4855,15 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   get countRating45(): number {
-    return this.busResults.filter(b => (b.rating || 0) >= 4.5).length;
+    return this.busResults.filter(b => Number(b.reviewCount || 0) > 0 && Number(b.rating || 0) >= 4.5).length;
   }
 
   get countRating40(): number {
-    return this.busResults.filter(b => (b.rating || 0) >= 4.0).length;
+    return this.busResults.filter(b => Number(b.reviewCount || 0) > 0 && Number(b.rating || 0) >= 4.0).length;
   }
 
   get countRating35(): number {
-    return this.busResults.filter(b => (b.rating || 0) >= 3.5).length;
+    return this.busResults.filter(b => Number(b.reviewCount || 0) > 0 && Number(b.rating || 0) >= 3.5).length;
   }
 
   get countDepBefore6am(): number {
@@ -4245,9 +4961,9 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         if (!isSingle) return false;
       }
 
-      // 5. Rating filter
+      // 5. Rating filter (unrated buses are excluded when a minimum star filter is selected)
       if (this.filterMinRating > 0) {
-        if ((b.rating || 0) < this.filterMinRating) return false;
+        if (Number(b.reviewCount || 0) <= 0 || Number(b.rating || 0) < this.filterMinRating) return false;
       }
 
       // 6. Departure Time
@@ -4316,9 +5032,15 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       } else if (this.busSortBy === 'durationLong') {
         return this.getDurationMinutes(b) - this.getDurationMinutes(a);
       } else if (this.busSortBy === 'ratingHigh') {
-        return (b.rating || 0) - (a.rating || 0);
+        const hasA = Number(a.reviewCount || 0) > 0 && Number(a.rating || 0) > 0;
+        const hasB = Number(b.reviewCount || 0) > 0 && Number(b.rating || 0) > 0;
+        if (hasA !== hasB) return hasB ? 1 : -1;
+        return Number(b.rating || 0) - Number(a.rating || 0);
       } else if (this.busSortBy === 'ratingLow') {
-        return (a.rating || 0) - (b.rating || 0);
+        const hasA = Number(a.reviewCount || 0) > 0 && Number(a.rating || 0) > 0;
+        const hasB = Number(b.reviewCount || 0) > 0 && Number(b.rating || 0) > 0;
+        if (hasA !== hasB) return hasA ? -1 : 1;
+        return Number(a.rating || 0) - Number(b.rating || 0);
       } else {
         // depEarliest
         return (a.departureTime || '').localeCompare(b.departureTime || '');
@@ -4334,6 +5056,49 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
 
   get totalBusPages(): number {
     return Math.ceil(this.totalFilteredBuses / this.busPageSize) || 1;
+  }
+
+  openBusReviewsModal(bus: any) {
+    const busId = Number(bus?.busId || bus?.bus?.id || 0);
+    const opName = bus?.businessName || bus?.bus?.operatorName || bus?.operatorName || 'Bus Operator';
+    const routeText = bus?.origin && bus?.destination ? ` • ${bus.origin} → ${bus.destination}` : '';
+    this.busReviewsModalTitle = `${opName}${routeText}`;
+    this.selectedBusReviewsBusId = busId > 0 ? busId : null;
+    this.selectedBusReviews = [];
+    this.busReviewsError = null;
+    this.showBusReviewsModal = true;
+    this.reloadSelectedBusReviews();
+  }
+
+  reloadSelectedBusReviews() {
+    if (!this.selectedBusReviewsBusId) {
+      this.isLoadingBusReviews = false;
+      this.selectedBusReviews = [];
+      return;
+    }
+    this.busReviewsSub?.unsubscribe();
+    this.isLoadingBusReviews = true;
+    this.busReviewsError = null;
+
+    this.busReviewsSub = this.busService.getBusReviews(this.selectedBusReviewsBusId).subscribe({
+      next: (items) => {
+        this.isLoadingBusReviews = false;
+        this.selectedBusReviews = Array.isArray(items) ? items : [];
+      },
+      error: () => {
+        this.isLoadingBusReviews = false;
+        this.selectedBusReviews = [];
+        this.busReviewsError = 'Unable to load passenger reviews right now. Please try again.';
+      }
+    });
+  }
+
+  closeBusReviewsModal() {
+    this.busReviewsSub?.unsubscribe();
+    this.showBusReviewsModal = false;
+    this.selectedBusReviewsBusId = null;
+    this.selectedBusReviews = [];
+    this.busReviewsError = null;
   }
 
   get pagedBusList(): any[] {
@@ -4693,6 +5458,19 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
 
     this.hotelSelectedPropertyTypes = [];
     this.hotelSelectedAmenities = [];
+    this.hotelFilterMinRating = 0;
+  }
+
+  get hotelCountRating45(): number {
+    return this.rawHotelResults.filter(h => Number(h.reviewCount || 0) > 0 && Number(h.guestRating || 0) >= 4.5).length;
+  }
+
+  get hotelCountRating40(): number {
+    return this.rawHotelResults.filter(h => Number(h.reviewCount || 0) > 0 && Number(h.guestRating || 0) >= 4.0).length;
+  }
+
+  get hotelCountRating35(): number {
+    return this.rawHotelResults.filter(h => Number(h.reviewCount || 0) > 0 && Number(h.guestRating || 0) >= 3.5).length;
   }
 
   normalizePropertyType(raw: string): string {
@@ -4735,6 +5513,11 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       });
     }
 
+    // Filter by minimum verified guest rating
+    if (this.hotelFilterMinRating > 0) {
+      list = list.filter(h => Number(h.reviewCount || 0) > 0 && Number(h.guestRating || 0) >= this.hotelFilterMinRating);
+    }
+
     // Sorting
     if (this.hotelSortBy === 'price_asc' || this.hotelSortBy === 'priceLow') {
       list.sort((a, b) => {
@@ -4747,6 +5530,26 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         const pA = typeof a.minPrice === 'number' && a.minPrice > 0 ? a.minPrice : -1;
         const pB = typeof b.minPrice === 'number' && b.minPrice > 0 ? b.minPrice : -1;
         return pB - pA;
+      });
+    } else if (this.hotelSortBy === 'rating_desc') {
+      list.sort((a, b) => {
+        const hasA = Number(a.reviewCount || 0) > 0 && Number(a.guestRating || 0) > 0;
+        const hasB = Number(b.reviewCount || 0) > 0 && Number(b.guestRating || 0) > 0;
+        if (hasA !== hasB) return hasB ? 1 : -1;
+        const diff = Number(b.guestRating || 0) - Number(a.guestRating || 0);
+        if (diff !== 0) return diff;
+        return (typeof a.minPrice === 'number' ? a.minPrice : Number.MAX_SAFE_INTEGER)
+          - (typeof b.minPrice === 'number' ? b.minPrice : Number.MAX_SAFE_INTEGER);
+      });
+    } else if (this.hotelSortBy === 'rating_asc') {
+      list.sort((a, b) => {
+        const hasA = Number(a.reviewCount || 0) > 0 && Number(a.guestRating || 0) > 0;
+        const hasB = Number(b.reviewCount || 0) > 0 && Number(b.guestRating || 0) > 0;
+        if (hasA !== hasB) return hasA ? -1 : 1;
+        const diff = Number(a.guestRating || 0) - Number(b.guestRating || 0);
+        if (diff !== 0) return diff;
+        return (typeof a.minPrice === 'number' ? a.minPrice : Number.MAX_SAFE_INTEGER)
+          - (typeof b.minPrice === 'number' ? b.minPrice : Number.MAX_SAFE_INTEGER);
       });
     } else if (this.hotelSortBy === 'name_asc') {
       list.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
@@ -4761,16 +5564,25 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   onHotelPriceChange(range: { min: number; max: number }) {
     this.hotelMinPriceSelected = range.min;
     this.hotelMaxPriceSelected = range.max;
+    this.hotelCurrentPage = 1;
     this.applyHotelFiltersAndSorting();
   }
 
   onHotelPropertyTypeChange(types: string[]) {
     this.hotelSelectedPropertyTypes = types;
+    this.hotelCurrentPage = 1;
     this.applyHotelFiltersAndSorting();
   }
 
   onHotelAmenityChange(amenities: string[]) {
     this.hotelSelectedAmenities = amenities;
+    this.hotelCurrentPage = 1;
+    this.applyHotelFiltersAndSorting();
+  }
+
+  onHotelRatingChange(minRating: number) {
+    this.hotelFilterMinRating = minRating;
+    this.hotelCurrentPage = 1;
     this.applyHotelFiltersAndSorting();
   }
 
@@ -4779,11 +5591,14 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     this.hotelMaxPriceSelected = this.hotelMaxPriceLimit;
     this.hotelSelectedPropertyTypes = [];
     this.hotelSelectedAmenities = [];
+    this.hotelFilterMinRating = 0;
+    this.hotelCurrentPage = 1;
     this.applyHotelFiltersAndSorting();
   }
 
   onHotelSortChange(newSort: string) {
     this.hotelSortBy = newSort;
+    this.hotelCurrentPage = 1;
     this.applyHotelFiltersAndSorting();
   }
 
@@ -5580,6 +6395,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         // Temporary seat holds and incomplete payment attempts are never presented as bookings.
         this.myBookings = (res || []).filter((b: any) => this.isVisibleBookingRecord(b));
         this.rebuildOverviewDisplayBookings();
+        this.rebuildPendingReviewBookings();
         this.enrichHotelBookings(this.myBookings);
         this.loadReviewedBookingRefs();
       },
@@ -5588,6 +6404,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         this.bookingsError = 'Unable to fetch your bookings. Please check your connection and try again.';
         this.myBookings = [];
         this.displayBookings = [];
+        this.pendingReviewBookings = [];
       }
     });
   }
@@ -5733,6 +6550,8 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       }
     }
 
+    const busLifecycle = isBus ? evaluateBusBookingLifecycle(b) : null;
+
     if (b.detailsJson) {
       if (isBus) {
         const seatMatch = b.detailsJson.match(/Seats:\s*([^|]+)/i);
@@ -5740,20 +6559,15 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
           const seats = seatMatch[1].trim().split(',').map((s: string) => s.trim()).filter((s: string) => s.length > 0);
           parsedSeatsOrGuests = seats.length > 1 ? `${seats.length} Seats` : `${seats.length || 1} Seat`;
         }
-        const dateMatch = b.detailsJson.match(/(?:Journey\s+Date|Travel\s+Date|(?:^|\|)\s*Date)\s*:\s*([^|]+)/i);
-        if (dateMatch) {
-          try {
-            const d = new Date(dateMatch[1].trim());
-            if (!isNaN(d.getTime())) {
-              parsedDate = d.toLocaleDateString('en-US', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
-            } else {
-              parsedDate = dateMatch[1].trim();
-            }
-          } catch {
-            parsedDate = dateMatch[1].trim();
+        const busDateIso = busLifecycle?.travelDateIso;
+        if (busDateIso) {
+          const parts = this.parseLocalIsoDateParts(busDateIso);
+          if (parts) {
+            const d = new Date(parts[0], parts[1] - 1, parts[2]);
+            parsedDate = d.toLocaleDateString('en-US', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
           }
         }
-        parsedTime = '08:00 PM';
+        parsedTime = busLifecycle?.departureTimeDisplay || '';
       } else {
         const checkInMatch = b.detailsJson.match(/Check-in:\s*([^|]+)/i);
         const checkOutMatch = b.detailsJson.match(/Check-out:\s*([^|]+)/i);
@@ -5776,6 +6590,17 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       }
     }
 
+    if (isBus && !parsedDate && busLifecycle?.travelDateIso) {
+      const parts = this.parseLocalIsoDateParts(busLifecycle.travelDateIso);
+      if (parts) {
+        const d = new Date(parts[0], parts[1] - 1, parts[2]);
+        parsedDate = d.toLocaleDateString('en-US', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+      }
+      if (!parsedTime) {
+        parsedTime = busLifecycle.departureTimeDisplay || '';
+      }
+    }
+
     if (!parsedDate && b.bookingDate) {
       const d = new Date(b.bookingDate);
       parsedDate = !isNaN(d.getTime()) ? d.toLocaleDateString('en-US', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' }) : '';
@@ -5788,17 +6613,18 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     const extImg = b.exteriorImageUrl || b.bus?.exteriorImageUrl || '';
     const thumb = isBus ? this.resolveBusImageUrl(extImg) : hotelThumbnails[b.id % hotelThumbnails.length];
 
-    let statusClass = 'badge-confirmed';
+    const effectiveBusStatus = busLifecycle ? busLifecycle.effectiveStatus : (b.status || 'CONFIRMED').toUpperCase();
+    let statusClass = 'badge-status-confirmed';
     let statusDisplay = 'Confirmed';
-    if (b.status === 'CONFIRMED') {
-      statusClass = 'badge-confirmed';
-      statusDisplay = 'Confirmed';
-    } else if (b.status === 'COMPLETED') {
-      statusClass = 'badge-completed';
+    if (effectiveBusStatus === 'COMPLETED') {
+      statusClass = 'badge-status-completed';
       statusDisplay = 'Completed';
-    } else if (b.status === 'CANCELLED') {
-      statusClass = 'badge-cancelled';
+    } else if (effectiveBusStatus === 'CANCELLED') {
+      statusClass = 'badge-status-cancelled';
       statusDisplay = 'Cancelled';
+    } else if (effectiveBusStatus === 'EXPIRED') {
+      statusClass = 'badge-status-expired';
+      statusDisplay = 'Expired';
     }
 
     return {
@@ -5814,12 +6640,15 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       capacityText: parsedSeatsOrGuests || (isBus ? '1 Seat' : '1 Room'),
       thumbnail: thumb,
       totalAmount: b.totalAmount,
-      status: b.status,
+      status: effectiveBusStatus,
       statusBadgeClass: statusClass,
       statusDisplay,
-      isCancellable: b.status === 'CONFIRMED',
-      isCompleted: b.status === 'COMPLETED',
-      isConfirmed: b.status === 'CONFIRMED',
+      timeBadge: busLifecycle ? busLifecycle.timeBadge : null,
+      isCancellable: busLifecycle ? busLifecycle.isCancellable : false,
+      isUpcoming: busLifecycle ? busLifecycle.isUpcoming : false,
+      isOngoing: busLifecycle ? busLifecycle.isOngoing : false,
+      isCompleted: busLifecycle ? busLifecycle.isCompleted : false,
+      isConfirmed: effectiveBusStatus === 'CONFIRMED',
       refundStatus: b.refundStatus,
       refundId: b.refundId,
       refundAmount: b.refundAmount,
@@ -5835,7 +6664,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       if (b.checkInDate) return String(b.checkInDate).split('T')[0];
     }
     if (b?.serviceType === 'BUS') {
-      const busTravelIso = this.extractBusTravelDateIso(b);
+      const busTravelIso = extractBusTravelDateIsoFromBooking(b);
       if (busTravelIso) return busTravelIso;
     }
     if (b.detailsJson) {
@@ -5896,15 +6725,21 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       });
     }
 
+    let parsedList = list.map(b => this.parseBooking(b));
+
     if (this.bookingStatusFilter !== 'ALL') {
       if (this.bookingStatusFilter === 'UPCOMING') {
-        list = list.filter(b => b.status === 'CONFIRMED');
+        parsedList = parsedList.filter(p => !!p?.isUpcoming);
+      } else if (this.bookingStatusFilter === 'COMPLETED') {
+        parsedList = parsedList.filter(p => !!p?.isCompleted);
+      } else if (this.bookingStatusFilter === 'CONFIRMED') {
+        parsedList = parsedList.filter(p => p?.status === 'CONFIRMED' || p?.status === 'CHECKED_IN');
       } else {
-        list = list.filter(b => b.status === this.bookingStatusFilter);
+        parsedList = parsedList.filter(p => p?.status === this.bookingStatusFilter);
       }
     }
 
-    return list.map(b => this.parseBooking(b));
+    return parsedList;
   }
 
   get totalBookingPages(): number {
@@ -6064,6 +6899,10 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   promptCancelBooking(booking: any) {
+    if (booking && booking.isCancellable === false) {
+      this.showDashboardNotice('info', 'This booking can no longer be cancelled because its effective travel or check-in window has passed.', 7000);
+      return;
+    }
     if ((booking?.serviceType || '').toUpperCase() === 'HOTEL') {
       this.openHotelCancellationWorkflow(booking);
       return;
@@ -6222,6 +7061,34 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     }
   }
 
+  get reviewModalHeading(): string {
+    if (this.reviewMode === 'PLATFORM') {
+      return this.editingReviewId ? 'Edit TravelEasy Feedback' : 'Rate TravelEasy Platform';
+    }
+    return this.editingReviewId ? 'Edit Your Review' : 'Rate & Review';
+  }
+
+  get platformFeedbackReview(): TravellerReviewRecord | null {
+    return this.myReviewsList.find(r => (r?.serviceType || '').toUpperCase() === 'PLATFORM') || null;
+  }
+
+  getExperienceCategoryLabel(category?: string | null): string {
+    const upper = (category || 'OVERALL').toUpperCase();
+    const match = this.platformExperienceCategories.find(c => c.value === upper);
+    return match ? match.label : 'Overall TravelEasy Experience';
+  }
+
+  isBookingRefReviewed(bookingRef?: string | null): boolean {
+    const normalized = (bookingRef || '').trim().toUpperCase();
+    return !!normalized && this.reviewedBookingRefs.includes(normalized);
+  }
+
+  private rebuildPendingReviewBookings() {
+    this.pendingReviewBookings = (this.myBookings || [])
+      .map(b => this.parseBooking(b))
+      .filter(p => !!p && !!p.isCompleted && !this.isBookingRefReviewed(p.bookingRef));
+  }
+
   getReviewRatingLabel(rating: number): string {
     switch (Number(rating)) {
       case 5: return 'Excellent (5/5)';
@@ -6236,26 +7103,86 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   private loadReviewedBookingRefs() {
     if (!this.currentUser?.id) {
       this.reviewedBookingRefs = [];
+      this.myReviewsList = [];
+      this.rebuildPendingReviewBookings();
       return;
     }
-    this.bookingService.getCustomerReviews(this.currentUser.id).pipe(
+    this.isLoadingMyReviews = true;
+    this.bookingService.getMyReviews().pipe(
       catchError(() => of([]))
     ).subscribe((reviews) => {
+      this.isLoadingMyReviews = false;
+      this.myReviewsList = Array.isArray(reviews) ? reviews : [];
       const refs = new Set<string>();
-      for (const r of reviews || []) {
+      for (const r of this.myReviewsList) {
         const ref = (r?.bookingRef || '').trim().toUpperCase();
         if (ref) refs.add(ref);
       }
       this.reviewedBookingRefs = Array.from(refs);
+      this.rebuildPendingReviewBookings();
     });
+  }
+
+  openPlatformReviewModal() {
+    if (!this.currentUser) {
+      this.goToLogin();
+      return;
+    }
+    const existing = this.platformFeedbackReview;
+    if (existing) {
+      this.openEditReviewModal(existing);
+      return;
+    }
+    this.reviewMode = 'PLATFORM';
+    this.editingReviewId = null;
+    this.reviewBooking = null;
+    this.reviewExperienceCategory = 'OVERALL';
+    this.reviewRating = 5;
+    this.hoverReviewRating = 0;
+    this.reviewComment = '';
+    this.reviewError = '';
+    this.isSubmittingReview = false;
+    this.showReviewModal = true;
+  }
+
+  openEditReviewModal(review: TravellerReviewRecord) {
+    if (!review) return;
+    const isPlatform = (review.serviceType || '').toUpperCase() === 'PLATFORM';
+    this.reviewMode = isPlatform ? 'PLATFORM' : 'SERVICE';
+    this.editingReviewId = review.id;
+    this.reviewBooking = isPlatform
+      ? null
+      : {
+          bookingRef: review.bookingRef,
+          serviceType: review.serviceType,
+          serviceId: review.serviceId,
+          serviceTitle: review.serviceTitle || `${review.serviceType} #${review.serviceId}`
+        };
+    const cat = (review.experienceCategory || 'OVERALL').toUpperCase() as PlatformExperienceCategory;
+    this.reviewExperienceCategory = this.platformExperienceCategories.some(c => c.value === cat) ? cat : 'OVERALL';
+    this.reviewRating = review.rating || 5;
+    this.hoverReviewRating = 0;
+    this.reviewComment = review.comment || '';
+    this.reviewError = '';
+    this.isSubmittingReview = false;
+    this.showReviewModal = true;
   }
 
   openReviewModal(booking: any) {
     const normalizedRef = (booking?.bookingRef || '').trim().toUpperCase();
-    if (normalizedRef && this.reviewedBookingRefs.includes(normalizedRef)) {
-      this.showDashboardNotice('info', `You have already submitted a review for booking ${booking.bookingRef}.`, 5000);
-      return;
+    if (normalizedRef) {
+      const existing = this.myReviewsList.find(r => (r?.bookingRef || '').trim().toUpperCase() === normalizedRef);
+      if (existing) {
+        this.openEditReviewModal(existing);
+        return;
+      }
+      if (this.reviewedBookingRefs.includes(normalizedRef)) {
+        this.showDashboardNotice('info', `You have already submitted a review for booking ${booking.bookingRef}.`, 5000);
+        return;
+      }
     }
+    this.reviewMode = 'SERVICE';
+    this.editingReviewId = null;
     this.reviewBooking = booking;
     this.reviewRating = 5;
     this.hoverReviewRating = 0;
@@ -6269,11 +7196,13 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     if (this.isSubmittingReview) return;
     this.showReviewModal = false;
     this.reviewBooking = null;
+    this.editingReviewId = null;
     this.reviewError = '';
   }
 
   submitReview() {
-    if (!this.currentUser || !this.reviewBooking || this.isSubmittingReview) return;
+    if (!this.currentUser || this.isSubmittingReview) return;
+    if (this.reviewMode === 'SERVICE' && !this.reviewBooking && !this.editingReviewId) return;
 
     const trimmedComment = (this.reviewComment || '').trim();
     if (this.reviewRating < 1 || this.reviewRating > 5) {
@@ -6281,7 +7210,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       return;
     }
     if (!trimmedComment) {
-      this.reviewError = 'Please share a brief comment about your journey or stay before submitting.';
+      this.reviewError = 'Please share a brief comment before submitting.';
       return;
     }
     if (trimmedComment.length > 1000) {
@@ -6289,38 +7218,78 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       return;
     }
 
-    const reviewPayload = {
-      bookingRef: this.reviewBooking.bookingRef,
-      customerId: this.currentUser.id,
-      customerName: this.currentUser.fullName,
-      serviceType: this.reviewBooking.serviceType,
-      serviceId: this.reviewBooking.serviceId,
-      rating: this.reviewRating,
-      comment: trimmedComment
-    };
-
     this.isSubmittingReview = true;
     this.reviewError = '';
 
+    if (this.editingReviewId != null) {
+      const updatePayload: any = {
+        rating: this.reviewRating,
+        comment: trimmedComment
+      };
+      if (this.reviewMode === 'PLATFORM') {
+        updatePayload.experienceCategory = this.reviewExperienceCategory;
+      }
+      this.bookingService.updateReview(this.editingReviewId, updatePayload).subscribe({
+        next: (updated: TravellerReviewRecord) => {
+          this.isSubmittingReview = false;
+          if (updated && updated.id) {
+            this.myReviewsList = this.myReviewsList.map(r => (r.id === updated.id ? updated : r));
+          } else {
+            this.loadReviewedBookingRefs();
+          }
+          this.showReviewModal = false;
+          this.reviewBooking = null;
+          this.editingReviewId = null;
+          this.showDashboardNotice('success', 'Your feedback has been updated.', 5000);
+        },
+        error: (err) => {
+          this.isSubmittingReview = false;
+          this.reviewError = err?.error?.message || 'Unable to update your review right now. Please try again.';
+        }
+      });
+      return;
+    }
+
+    const reviewPayload = this.reviewMode === 'PLATFORM'
+      ? {
+          serviceType: 'PLATFORM',
+          experienceCategory: this.reviewExperienceCategory,
+          rating: this.reviewRating,
+          comment: trimmedComment
+        }
+      : {
+          bookingRef: this.reviewBooking.bookingRef,
+          serviceType: this.reviewBooking.serviceType,
+          serviceId: this.reviewBooking.serviceId,
+          serviceTitle: this.reviewBooking.serviceTitle,
+          rating: this.reviewRating,
+          comment: trimmedComment
+        };
+
     this.bookingService.submitReview(reviewPayload).subscribe({
-      next: () => {
+      next: (created: TravellerReviewRecord) => {
         this.isSubmittingReview = false;
-        const normalizedRef = (this.reviewBooking?.bookingRef || '').trim().toUpperCase();
+        if (created && created.id) {
+          this.myReviewsList = [created, ...this.myReviewsList.filter(r => r.id !== created.id)];
+        }
+        const normalizedRef = (this.reviewBooking?.bookingRef || created?.bookingRef || '').trim().toUpperCase();
         if (normalizedRef && !this.reviewedBookingRefs.includes(normalizedRef)) {
           this.reviewedBookingRefs = [...this.reviewedBookingRefs, normalizedRef];
         }
+        this.rebuildPendingReviewBookings();
         this.showReviewModal = false;
         this.reviewBooking = null;
-        this.showDashboardNotice('success', 'Thank you! Your review has been published.', 5000);
+        this.editingReviewId = null;
+        const msg = this.reviewMode === 'PLATFORM'
+          ? 'Thank you! Your TravelEasy feedback has been submitted.'
+          : 'Thank you! Your review has been published.';
+        this.showDashboardNotice('success', msg, 5000);
       },
       error: (err) => {
         this.isSubmittingReview = false;
         this.reviewError = err?.error?.message || 'Unable to submit your review right now. Please try again.';
-        if (err?.status === 409 && this.reviewBooking?.bookingRef) {
-          const normalizedRef = String(this.reviewBooking.bookingRef).trim().toUpperCase();
-          if (normalizedRef && !this.reviewedBookingRefs.includes(normalizedRef)) {
-            this.reviewedBookingRefs = [...this.reviewedBookingRefs, normalizedRef];
-          }
+        if (err?.status === 409) {
+          this.loadReviewedBookingRefs();
         }
       }
     });
@@ -6963,52 +7932,218 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
     });
   }
 
-  loadFavourites() {
-    if (!this.currentUser) {
-      this.favouritesLoaded = false;
-      this.favouritesList = [];
+  private syncSavedStateFromList() {
+    this.savedCategoryCounts = computeSavedCategoryCounts(this.favouritesList);
+    this.cachedSavedCards = this.favouritesList.map((f: any) =>
+      buildSavedCardViewModel(f, this.allDestinations, {
+        busFleetMap: this.busFleetMap,
+        busImagesByScheduleId: this.savedBusScheduleImageCache,
+        hotelDetailsCache: this.hotelDetailsCache
+      })
+    );
+    this.rebuildFavouriteLookups();
+    if (this.cachedSavedCards.length > 0) {
+      this.displaySavedItems = this.cachedSavedCards.slice(0, 2).map((card) => ({
+        itemType: card.rawItemType,
+        title: card.title,
+        subtitle: card.raw?.subtitle,
+        thumbnail: card.imageUrl,
+        raw: card.raw
+      }));
+    } else {
       this.displaySavedItems = [];
-      this.rebuildFavouriteLookups();
+    }
+  }
+
+  private enrichSavedMedia(favourites: any[]) {
+    if (!Array.isArray(favourites) || favourites.length === 0) {
       return;
     }
+
+    const hotelIdsToFetch: number[] = [];
+    const scheduleIdsToFetch: number[] = [];
+    const busIdsToFetch: number[] = [];
+
+    for (const f of favourites) {
+      const type = (f?.itemType || '').trim().toUpperCase();
+      const meta = this.parseFavouriteMetadata(f);
+
+      if (type === 'HOTEL') {
+        const hotelId = Number(meta['hotelId'] ?? f?.itemId ?? 0);
+        if (
+          Number.isFinite(hotelId) &&
+          hotelId > 0 &&
+          !this.hotelDetailsCache[hotelId] &&
+          !this.attemptedSavedHotelIds.has(hotelId)
+        ) {
+          this.attemptedSavedHotelIds.add(hotelId);
+          hotelIdsToFetch.push(hotelId);
+        }
+      } else if (type === 'BUS' || type === 'ROUTE') {
+        const scheduleId = Number(meta['scheduleId'] ?? f?.itemId ?? 0);
+        const busId = Number(meta['busId'] ?? 0);
+        const fleetBus = busId > 0 ? this.busFleetMap.get(busId) : null;
+        const hasFleetImg = Boolean(fleetBus?.exteriorImageUrl || fleetBus?.imageUrl);
+
+        if (
+          Number.isFinite(scheduleId) &&
+          scheduleId > 0 &&
+          !this.savedBusScheduleImageCache[scheduleId] &&
+          !this.attemptedSavedScheduleIds.has(scheduleId) &&
+          !hasFleetImg
+        ) {
+          this.attemptedSavedScheduleIds.add(scheduleId);
+          scheduleIdsToFetch.push(scheduleId);
+        } else if (
+          Number.isFinite(busId) &&
+          busId > 0 &&
+          !hasFleetImg &&
+          !this.attemptedSavedBusIds.has(busId)
+        ) {
+          this.attemptedSavedBusIds.add(busId);
+          busIdsToFetch.push(busId);
+        }
+      }
+    }
+
+    if (hotelIdsToFetch.length === 0 && scheduleIdsToFetch.length === 0 && busIdsToFetch.length === 0) {
+      return;
+    }
+
+    this.savedMediaEnrichmentSub?.unsubscribe();
+    this.savedMediaEnrichmentSub = forkJoin({
+      hotels: hotelIdsToFetch.length > 0
+        ? forkJoin(hotelIdsToFetch.map(id => this.hotelService.getHotelDetails(id).pipe(catchError(() => of(null)))))
+        : of([]),
+      schedules: scheduleIdsToFetch.length > 0
+        ? forkJoin(scheduleIdsToFetch.map(id => this.busService.getScheduleLayout(id).pipe(catchError(() => of(null)))))
+        : of([]),
+      buses: busIdsToFetch.length > 0
+        ? forkJoin(busIdsToFetch.map(id => this.busService.getBusById(id).pipe(catchError(() => of(null)))))
+        : of([])
+    }).subscribe(({ hotels, schedules, buses }) => {
+      let updated = false;
+
+      if (hotels.length > 0) {
+        const nextHotelsCache = { ...this.hotelDetailsCache };
+        hotelIdsToFetch.forEach((id, idx) => {
+          const dto = hotels[idx];
+          if (dto) {
+            nextHotelsCache[id] = dto;
+            updated = true;
+          }
+        });
+        this.hotelDetailsCache = nextHotelsCache;
+      }
+
+      if (schedules.length > 0) {
+        const nextScheduleImgs = { ...this.savedBusScheduleImageCache };
+        scheduleIdsToFetch.forEach((id, idx) => {
+          const layout = schedules[idx];
+          if (layout?.exteriorImageUrl) {
+            nextScheduleImgs[id] = layout.exteriorImageUrl;
+            updated = true;
+          }
+        });
+        this.savedBusScheduleImageCache = nextScheduleImgs;
+      }
+
+      if (buses.length > 0) {
+        busIdsToFetch.forEach((id, idx) => {
+          const bus = buses[idx];
+          if (bus) {
+            this.busFleetMap.set(id, bus);
+            updated = true;
+          }
+        });
+      }
+
+      if (updated) {
+        this.syncSavedStateFromList();
+      }
+    });
+  }
+
+  loadFavourites(showLoadingState: boolean = true) {
+    if (!this.currentUser) {
+      this.isLoadingFavourites = false;
+      this.favouritesLoadError = null;
+      this.favouritesLoaded = false;
+      this.favouritesList = [];
+      this.syncSavedStateFromList();
+      return;
+    }
+    if (showLoadingState || !this.favouritesLoaded) {
+      this.isLoadingFavourites = true;
+    }
+    this.favouritesLoadError = null;
     this.travellerService.getFavourites('').subscribe({
       next: (data) => {
+        this.isLoadingFavourites = false;
+        this.favouritesLoadError = null;
         this.favouritesLoaded = true;
-        this.favouritesList = data || [];
-        this.rebuildFavouriteLookups();
-        if (this.favouritesList.length > 0) {
-          this.displaySavedItems = this.favouritesList.slice(0, 2).map((f: any) => {
-            const matchedDest = f.itemType === 'DESTINATION'
-              ? this.allDestinations.find(d => d.name.toLowerCase() === (f.title || '').toLowerCase())
-              : null;
-            const meta = this.parseFavouriteMetadata(f);
-            const resolvedHotelThumb = typeof meta['imageUrl'] === 'string' && meta['imageUrl'].trim()
-              ? resolveImageUrl(meta['imageUrl'], DEFAULT_HOTEL_PLACEHOLDER)
-              : 'assets/images/5-starHotel.jpg';
-            return {
-              itemType: f.itemType,
-              title: f.title,
-              subtitle: f.subtitle,
-              thumbnail: f.itemType === 'BUS' || f.itemType === 'ROUTE'
-                ? 'assets/images/bus-operator-card.png'
-                : (matchedDest?.image || resolvedHotelThumb),
-              raw: f
-            };
-          });
-        } else {
-          this.displaySavedItems = [];
-        }
+        this.favouritesList = sortFavouritesMostRecentFirst(data || []);
+        this.syncSavedStateFromList();
+        this.enrichSavedMedia(this.favouritesList);
       },
       error: () => {
-        this.favouritesList = [];
-        this.displaySavedItems = [];
-        this.rebuildFavouriteLookups();
+        this.isLoadingFavourites = false;
+        this.favouritesLoadError = 'Unable to load your saved items right now. Please try again.';
+        if (!this.favouritesLoaded) {
+          this.favouritesList = [];
+          this.syncSavedStateFromList();
+        }
       }
     });
   }
 
   filterFavourites(type: string) {
     this.favouriteFilter = type;
+  }
+
+  trackSavedCardById(_index: number, card: SavedCardViewModel): number {
+    return card.id;
+  }
+
+  onSavedCardImageError(event: Event, card: SavedCardViewModel) {
+    const imgEl = event.target as HTMLImageElement | null;
+    const fallback = card.fallbackImageUrl || (
+      card.categoryKey === 'BUS'
+        ? DEFAULT_BUS_PLACEHOLDER
+        : card.categoryKey === 'DESTINATION'
+          ? DEFAULT_DESTINATION_PLACEHOLDER
+          : DEFAULT_HOTEL_PLACEHOLDER
+    );
+    card.imageUrl = fallback;
+    if (imgEl && imgEl.dataset['fallbackApplied'] !== '1') {
+      imgEl.dataset['fallbackApplied'] = '1';
+      imgEl.src = fallback;
+    }
+  }
+
+  removeSavedCard(event: Event, card: SavedCardViewModel) {
+    event.stopPropagation();
+    if (!card?.id || this.removingFavouriteIds.has(card.id)) {
+      return;
+    }
+    const label = card.categoryKey === 'DESTINATION'
+      ? `Removed ${card.title} from saved destinations.`
+      : card.categoryKey === 'BUS'
+        ? 'Removed bus route from saved items.'
+        : `Removed ${card.title} from saved items.`;
+    this.removeFavourite(card.id, label);
+  }
+
+  exploreFromSavedEmpty(filter: string) {
+    if (filter === 'BUS') {
+      this.switchTab('bus');
+      return;
+    }
+    if (filter === 'HOTEL') {
+      this.switchTab('hotel');
+      return;
+    }
+    this.router.navigate(['/destinations']);
   }
 
   saveBusToFavourites(schedule: any) {
@@ -7022,6 +8157,19 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       return;
     }
     const operatorName = schedule.businessName || schedule.operatorName || `${schedule.origin} to ${schedule.destination}`;
+    const fleetBus = schedule.busId ? this.busFleetMap.get(Number(schedule.busId)) : null;
+    const busImageUrl = schedule.bus?.exteriorImageUrl ||
+      schedule.exteriorImageUrl ||
+      schedule.imageUrl ||
+      fleetBus?.exteriorImageUrl ||
+      fleetBus?.imageUrl ||
+      '';
+    if (schedule?.id && busImageUrl) {
+      this.savedBusScheduleImageCache = {
+        ...this.savedBusScheduleImageCache,
+        [Number(schedule.id)]: busImageUrl
+      };
+    }
     this.travellerService.addFavourite({
       itemType: 'BUS',
       itemId: schedule.id,
@@ -7036,13 +8184,14 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         origin: schedule.origin,
         destination: schedule.destination,
         busType: schedule.busType,
+        imageUrl: busImageUrl,
         fare: schedule.fare,
         travelDate: schedule.travelDate
       })
     }).subscribe({
       next: () => {
         this.showDashboardNotice('success', 'Bus route saved to your favourites!');
-        this.loadFavourites();
+        this.loadFavourites(false);
         this.loadDashboardData();
       },
       error: () => {
@@ -7061,6 +8210,8 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
       this.removeFavourite(existing.id, `Removed ${hotel.name || 'hotel'} from saved items.`);
       return;
     }
+    const cachedHeroUrl = hotel?.id ? extractPrimaryHotelHeroImageUrl(this.hotelDetailsCache[Number(hotel.id)]) : '';
+    const hotelImageUrl = hotel.imageUrl || hotel.coverImageUrl || cachedHeroUrl || '';
     this.travellerService.addFavourite({
       itemType: 'HOTEL',
       itemId: hotel.id,
@@ -7072,13 +8223,13 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
         address: hotel.address || '',
         starRating: hotel.starRating,
         amenities: hotel.amenities,
-        imageUrl: hotel.imageUrl || '',
+        imageUrl: hotelImageUrl,
         minPrice: hotel.minPrice ?? null
       })
     }).subscribe({
       next: () => {
         this.showDashboardNotice('success', `${hotel.name || 'Hotel'} saved to your favourites!`);
-        this.loadFavourites();
+        this.loadFavourites(false);
         this.loadDashboardData();
       },
       error: () => {
@@ -7088,14 +8239,19 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   removeFavourite(id: number, noticeMessage: string = 'Removed item from Saved Trips.') {
-    if (!this.currentUser) return;
+    if (!this.currentUser || this.removingFavouriteIds.has(id)) return;
+    this.removingFavouriteIds.add(id);
     this.travellerService.deleteFavourite(id).subscribe({
       next: () => {
+        this.removingFavouriteIds.delete(id);
+        this.favouritesList = this.favouritesList.filter((f: any) => Number(f?.id) !== Number(id));
+        this.syncSavedStateFromList();
         this.showDashboardNotice('info', noticeMessage);
-        this.loadFavourites();
+        this.loadFavourites(false);
         this.loadDashboardData();
       },
       error: () => {
+        this.removingFavouriteIds.delete(id);
         this.showDashboardNotice('danger', 'Unable to remove saved item right now.');
       }
     });

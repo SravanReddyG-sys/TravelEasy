@@ -97,6 +97,14 @@ import { HotelBookingCardViewModel } from '../../models/hotel-booking-view.model
                 {{ booking.statusDisplay }}
               </span>
               <span
+                *ngIf="booking.timeBadge as tb"
+                class="hotel-time-pill"
+                [ngClass]="tb.badgeClass"
+              >
+                <i [class]="tb.iconClass" aria-hidden="true"></i>
+                <span>{{ tb.label }}</span>
+              </span>
+              <span
                 *ngIf="booking.refundBadge as rb"
                 class="hotel-refund-pill"
                 [ngClass]="rb.badgeClass"
@@ -143,12 +151,20 @@ import { HotelBookingCardViewModel } from '../../models/hotel-booking-view.model
             >
               Rate &amp; Review
             </button>
-            <span
-              *ngIf="booking.isCompleted && isReviewed"
-              class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-2 small fw-semibold"
-            >
-              <i class="fa-solid fa-star me-1"></i>Reviewed
-            </span>
+            <ng-container *ngIf="booking.isCompleted && isReviewed">
+              <span
+                class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-2 small fw-semibold"
+              >
+                <i class="fa-solid fa-star me-1"></i>Reviewed
+              </span>
+              <button
+                type="button"
+                class="btn-hotel-review"
+                (click)="rateReview.emit(booking.raw)"
+              >
+                <i class="fa-regular fa-pen-to-square me-1" aria-hidden="true"></i>Edit Review
+              </button>
+            </ng-container>
           </div>
         </div>
       </div>
@@ -410,6 +426,36 @@ import { HotelBookingCardViewModel } from '../../models/hotel-booking-view.model
     .hotel-status-no-show {
       background: #fef3c7;
       color: #b45309;
+    }
+
+    .hotel-time-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      line-height: 1.3;
+      white-space: nowrap;
+    }
+
+    .time-badge-upcoming {
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #fde68a;
+    }
+
+    .time-badge-ongoing {
+      background: #ecfeff;
+      color: #0e7490;
+      border: 1px solid #a5f3fc;
+    }
+
+    .time-badge-completed {
+      background: #dbeafe;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
     }
 
     .hotel-refund-pill-pending {

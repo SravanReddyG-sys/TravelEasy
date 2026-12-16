@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
 import { catchError, map, timeout } from 'rxjs/operators';
 import { TripSeatLayout, ScheduleStop, Bus, ScheduleFareMatrixResponse, FareOverrideItem } from '../models/bus.model';
+import { PublicServiceReviewItem } from './review.service';
 
 export interface PopularBusRouteItem {
   origin: string;
@@ -298,6 +299,12 @@ export class BusService {
         totalActiveRoutes: 0,
         totalUpcomingSchedules: 0
       }))
+    );
+  }
+
+  getBusReviews(busId: number): Observable<PublicServiceReviewItem[]> {
+    return this.http.get<PublicServiceReviewItem[]>(`${this.apiUrl}/${busId}/reviews`).pipe(
+      timeout(4000)
     );
   }
 }

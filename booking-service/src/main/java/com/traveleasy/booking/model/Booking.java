@@ -91,6 +91,24 @@ public class Booking {
     private String operatorBusinessName;
 
     @Transient
+    private String travelDate;
+
+    @Transient
+    private String arrivalDate;
+
+    @Transient
+    private String departureTime;
+
+    @Transient
+    private String arrivalTime;
+
+    @Transient
+    private String departureDateTime;
+
+    @Transient
+    private String arrivalDateTime;
+
+    @Transient
     private java.util.List<com.traveleasy.booking.dto.ReservationAllocationItemDto> allocations;
 
     @Transient

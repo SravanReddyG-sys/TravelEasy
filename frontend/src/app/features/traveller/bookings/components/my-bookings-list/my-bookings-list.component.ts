@@ -226,16 +226,22 @@ import { HotelBookingCardComponent } from '../hotel-booking-card/hotel-booking-c
 
               <!-- Price, Status & Actions -->
               <div class="d-flex flex-column align-items-md-end justify-content-between gap-3 w-100 w-md-auto text-md-end">
-                <div class="d-flex align-items-center gap-3 justify-content-between justify-content-md-end w-100">
-                  <span class="badge-status-pill" [ngClass]="b.statusBadgeClass">
-                    {{ b.statusDisplay }}
-                  </span>
-                  <span *ngIf="b.status === 'CANCELLED' && b.refundStatus === 'PROCESSED'" class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 smaller px-2 py-1 rounded-pill">
-                    <i class="fa-solid fa-check me-1"></i>Refunded
-                  </span>
-                  <span *ngIf="b.status === 'CANCELLED' && b.refundStatus === 'FAILED_RETRYABLE'" class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 smaller px-2 py-1 rounded-pill">
-                    <i class="fa-solid fa-clock-rotate-left me-1"></i>Refund Pending
-                  </span>
+                <div class="d-flex align-items-center gap-2 flex-wrap justify-content-between justify-content-md-end w-100">
+                  <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="badge-status-pill" [ngClass]="b.statusBadgeClass">
+                      {{ b.statusDisplay }}
+                    </span>
+                    <span *ngIf="b.timeBadge as tb" class="bus-time-pill" [ngClass]="tb.badgeClass">
+                      <i [class]="tb.iconClass" aria-hidden="true"></i>
+                      <span>{{ tb.label }}</span>
+                    </span>
+                    <span *ngIf="b.status === 'CANCELLED' && b.refundStatus === 'PROCESSED'" class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 smaller px-2 py-1 rounded-pill">
+                      <i class="fa-solid fa-check me-1"></i>Refunded
+                    </span>
+                    <span *ngIf="b.status === 'CANCELLED' && b.refundStatus === 'FAILED_RETRYABLE'" class="badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25 smaller px-2 py-1 rounded-pill">
+                      <i class="fa-solid fa-clock-rotate-left me-1"></i>Refund Pending
+                    </span>
+                  </div>
                   <div class="booking-card-price">
                     ₹{{ b.totalAmount | number }}
                   </div>
@@ -252,9 +258,14 @@ import { HotelBookingCardComponent } from '../hotel-booking-card/hotel-booking-c
                   <button *ngIf="b.isCompleted && !isBookingReviewed(b.bookingRef)" class="btn btn-outline-primary btn-sm rounded-3 px-3 py-1 fw-semibold" (click)="rateReview.emit(b.raw)">
                     Rate & Review
                   </button>
-                  <span *ngIf="b.isCompleted && isBookingReviewed(b.bookingRef)" class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-2 small fw-semibold">
-                    <i class="fa-solid fa-star me-1"></i>Reviewed
-                  </span>
+                  <ng-container *ngIf="b.isCompleted && isBookingReviewed(b.bookingRef)">
+                    <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 rounded-pill px-3 py-2 small fw-semibold">
+                      <i class="fa-solid fa-star me-1"></i>Reviewed
+                    </span>
+                    <button type="button" class="btn btn-outline-primary btn-sm rounded-3 px-3 py-1 fw-semibold" (click)="rateReview.emit(b.raw)">
+                      <i class="fa-regular fa-pen-to-square me-1"></i>Edit Review
+                    </button>
+                  </ng-container>
                 </div>
               </div>
             </div>
@@ -434,14 +445,39 @@ import { HotelBookingCardComponent } from '../hotel-booking-card/hotel-booking-c
       border: 1px solid #CBD5E1;
     }
     .badge-status-completed {
-      background: #F0FDF4;
-      color: #16A34A;
-      border: 1px solid #BBF7D0;
+      background: #DBEAFE;
+      color: #1D4ED8;
+      border: 1px solid #BFDBFE;
     }
     .badge-status-failed {
       background: #FEF2F2;
       color: #DC2626;
       border: 1px solid #FECACA;
+    }
+    .bus-time-pill {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 50px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .time-badge-upcoming {
+      background: #FEF3C7;
+      color: #B45309;
+      border: 1px solid #FDE68A;
+    }
+    .time-badge-ongoing {
+      background: #ECFEFF;
+      color: #0E7490;
+      border: 1px solid #A5F3FC;
+    }
+    .time-badge-completed {
+      background: #DBEAFE;
+      color: #1D4ED8;
+      border: 1px solid #BFDBFE;
     }
     .booking-card-price {
       font-size: 1.35rem;

@@ -38,6 +38,11 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     List<Booking> findByStatusInAndBookingDateBefore(List<String> statuses, LocalDateTime dateTime);
     List<Booking> findByStatusInAndExpiresAtBefore(List<String> statuses, LocalDateTime dateTime);
 
+    @Query("SELECT CASE WHEN COUNT(b) > 0 THEN true ELSE false END FROM Booking b WHERE b.status IN ('CONFIRMED', 'CHECKED_IN')")
+    boolean existsActiveLifecycleBookings();
+
+    List<Booking> findByStatusIn(Collection<String> statuses);
+
     // ==========================================
     // WP-03 Administrative Queries
     // ==========================================

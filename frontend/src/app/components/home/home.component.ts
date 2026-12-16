@@ -7,7 +7,13 @@ import { AuthService } from '../../services/auth.service';
 import { User } from '../../models/user.model';
 import { Destination } from '../../models/destination.model';
 import { getHomeFeaturedDestinations } from '../../shared/data/destinations.catalog';
-import { FeaturedReviewItem, ReviewService } from '../../services/review.service';
+import {
+  FeaturedReviewItem,
+  PLATFORM_EXPERIENCE_CATEGORIES,
+  PlatformExperienceCategory,
+  ReviewService,
+  TravellerReviewRecord
+} from '../../services/review.service';
 import { BusService, PopularBusRouteItem } from '../../services/bus.service';
 import { HotelService } from '../../services/hotel.service';
 import { HotelPublicDto } from '../../models/hotel.model';
@@ -18,6 +24,8 @@ interface TestimonialCard {
   review: string;
   rating: number;
   role: string;
+  contextLabel?: string;
+  verified?: boolean;
 }
 
 interface FeaturedHotelCard {
@@ -591,7 +599,15 @@ interface FeaturedHotelCard {
             <h2 class="te-section-title">Real Experiences, Real Journeys</h2>
             <p class="te-section-sub">Hear from travellers who have explored India with Travel Easy.</p>
           </div>
-          <div class="te-testi-nav">
+          <div class="te-testi-nav d-flex align-items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              class="te-feedback-cta-btn"
+              (click)="openPlatformFeedback()"
+            >
+              <i class="fa-solid me-2" [ngClass]="myPlatformReview ? 'fa-pen-to-square' : 'fa-star'"></i>
+              {{ myPlatformReview ? 'Edit Your Feedback' : 'Share Your Feedback' }}
+            </button>
             <button type="button" class="te-testi-nav-btn" (click)="prevTestimonial()" aria-label="Previous testimonials">
               <i class="fa-solid fa-chevron-left"></i>
             </button>
@@ -601,22 +617,46 @@ interface FeaturedHotelCard {
           </div>
         </div>
 
+        <div *ngIf="platformFeedbackNotice" class="te-feedback-banner" [ngClass]="'te-feedback-banner--' + platformFeedbackNotice.type" role="status">
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <i class="fa-solid" [ngClass]="{
+              'fa-circle-check': platformFeedbackNotice.type === 'success',
+              'fa-circle-info': platformFeedbackNotice.type === 'info'
+            }"></i>
+            <span>{{ platformFeedbackNotice.message }}</span>
+            <ng-container *ngIf="!currentUser">
+              <a routerLink="/login" [queryParams]="{ returnUrl: '/home' }" class="te-banner-link ms-1">Sign In</a>
+              <span aria-hidden="true">·</span>
+              <a routerLink="/register/traveller" class="te-banner-link">Create Traveller Account</a>
+            </ng-container>
+          </div>
+          <button type="button" class="btn-close btn-sm" aria-label="Dismiss feedback notice" (click)="platformFeedbackNotice = null"></button>
+        </div>
+
         <div class="te-testi-grid">
           <div class="te-testi-card" *ngFor="let t of visibleTestimonials">
-            <div class="te-stars" [attr.aria-label]="t.rating + ' out of 5 stars'">
-              <i
-                *ngFor="let s of [1,2,3,4,5]"
-                [class]="s <= t.rating ? 'fa-solid fa-star' : 'fa-regular fa-star te-star--muted'"
-              ></i>
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-2 flex-wrap">
+              <div class="te-stars mb-0" [attr.aria-label]="t.rating + ' out of 5 stars'">
+                <i
+                  *ngFor="let s of [1,2,3,4,5]"
+                  [class]="s <= t.rating ? 'fa-solid fa-star' : 'fa-regular fa-star te-star--muted'"
+                ></i>
+              </div>
+              <span *ngIf="t.verified" class="te-testi-verified-pill">
+                <i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i>Verified
+              </span>
             </div>
             <p class="te-testi-text">"{{ t.review }}"</p>
             <div class="te-testi-author">
               <div class="te-testi-avatar">
                 <i class="fa-solid fa-user"></i>
               </div>
-              <div>
+              <div class="min-w-0">
                 <div class="te-testi-name">{{ t.name }}</div>
                 <div class="te-testi-role">{{ t.role }}</div>
+                <div *ngIf="t.contextLabel" class="te-testi-context text-truncate" [title]="t.contextLabel">
+                  {{ t.contextLabel }}
+                </div>
               </div>
             </div>
           </div>
@@ -635,6 +675,79 @@ interface FeaturedHotelCard {
         </div>
       </div>
     </section>
+
+    <!-- ===================== HOME PLATFORM FEEDBACK MODAL ===================== -->
+    <div *ngIf="showPlatformFeedbackModal" class="modal fade show d-block bg-dark bg-opacity-50" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="homePlatformFeedbackTitle">
+      <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow-lg">
+          <div class="modal-header bg-primary text-white border-0">
+            <h5 id="homePlatformFeedbackTitle" class="modal-title fw-bold">
+              <i class="fa-solid fa-star me-2"></i>{{ myPlatformReview ? 'Edit TravelEasy Feedback' : 'Rate Your TravelEasy Experience' }}
+            </h5>
+            <button type="button" class="btn-close btn-close-white" aria-label="Close feedback modal" [disabled]="isSubmittingPlatformFeedback" (click)="closePlatformFeedbackModal()"></button>
+          </div>
+          <div class="modal-body p-4">
+            <p class="text-muted small mb-3">
+              Share feedback on booking, checkout, support, or overall platform quality as a verified TravelEasy traveller.
+            </p>
+
+            <div *ngIf="platformFeedbackError" class="alert alert-danger py-2 px-3 small rounded-3 mb-3" role="alert">
+              <i class="fa-solid fa-circle-exclamation me-2"></i>{{ platformFeedbackError }}
+            </div>
+
+            <div class="mb-3">
+              <label for="homeFeedbackCategory" class="form-label fw-bold small mb-1">Feedback Area</label>
+              <select id="homeFeedbackCategory" class="form-select rounded-3" [(ngModel)]="platformFeedbackCategory" [disabled]="isSubmittingPlatformFeedback">
+                <option *ngFor="let cat of platformExperienceCategories" [value]="cat.value">{{ cat.label }}</option>
+              </select>
+            </div>
+
+            <div class="mb-3">
+              <label class="form-label fw-bold small d-block mb-2">Your Rating</label>
+              <div class="d-flex align-items-center gap-2" (mouseleave)="hoverPlatformRating = 0">
+                <button
+                  *ngFor="let star of [1, 2, 3, 4, 5]"
+                  type="button"
+                  class="btn btn-link p-1 border-0 text-decoration-none"
+                  (mouseenter)="hoverPlatformRating = star"
+                  (click)="platformFeedbackRating = star; platformFeedbackError = ''"
+                  [attr.aria-label]="'Rate ' + star + ' out of 5 stars'"
+                  [attr.aria-pressed]="platformFeedbackRating === star"
+                >
+                  <i class="fs-4" [class]="star <= (hoverPlatformRating || platformFeedbackRating) ? 'fa-solid fa-star text-warning' : 'fa-regular fa-star text-muted'"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="mb-3">
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <label for="homeFeedbackComment" class="form-label fw-bold small mb-0">Your Review</label>
+                <small class="text-muted">{{ (platformFeedbackComment || '').trim().length }}/1000</small>
+              </div>
+              <textarea
+                id="homeFeedbackComment"
+                class="form-control rounded-3"
+                rows="3"
+                maxlength="1000"
+                [(ngModel)]="platformFeedbackComment"
+                (input)="platformFeedbackError = ''"
+                placeholder="Tell fellow travellers about your experience with TravelEasy..."
+              ></textarea>
+            </div>
+
+            <button
+              type="button"
+              class="btn btn-primary w-100 rounded-pill fw-bold"
+              [disabled]="isSubmittingPlatformFeedback"
+              (click)="submitPlatformFeedback()"
+            >
+              <span *ngIf="isSubmittingPlatformFeedback" class="spinner-border spinner-border-sm me-2"></span>
+              {{ isSubmittingPlatformFeedback ? 'Saving...' : (myPlatformReview ? 'Update Feedback' : 'Submit Feedback') }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
   `,
   styles: [`
     /* ===================================================
@@ -1590,6 +1703,67 @@ interface FeaturedHotelCard {
       width: 24px;
       border-radius: 5px;
     }
+    .te-feedback-cta-btn {
+      display: inline-flex;
+      align-items: center;
+      padding: 9px 18px;
+      border-radius: 999px;
+      border: 1px solid #bfdbfe;
+      background: #eff6ff;
+      color: #1d4ed8;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .te-feedback-cta-btn:hover {
+      background: #1a56db;
+      color: #ffffff;
+      border-color: #1a56db;
+    }
+    .te-feedback-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      border-radius: 12px;
+      margin-bottom: 18px;
+      font-size: 14px;
+      font-weight: 500;
+    }
+    .te-feedback-banner--info {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+    }
+    .te-feedback-banner--success {
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      color: #065f46;
+    }
+    .te-banner-link {
+      font-weight: 700;
+      color: #1d4ed8;
+      text-decoration: underline;
+    }
+    .te-testi-verified-pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: #047857;
+      background: #ecfdf5;
+      border: 1px solid #a7f3d0;
+      border-radius: 999px;
+      padding: 2px 9px;
+    }
+    .te-testi-context {
+      font-size: 11.5px;
+      color: #64748b;
+      margin-top: 2px;
+      max-width: 240px;
+    }
 
     /* ============ PARTNER ONBOARDING ============ */
     .te-partners {
@@ -1797,6 +1971,16 @@ export class HomeComponent implements OnInit {
   testimonialPage = 0;
 
   currentUser: User | null = null;
+  myPlatformReview: TravellerReviewRecord | null = null;
+  showPlatformFeedbackModal = false;
+  platformFeedbackRating = 5;
+  hoverPlatformRating = 0;
+  platformFeedbackComment = '';
+  platformFeedbackCategory: PlatformExperienceCategory = 'OVERALL';
+  platformExperienceCategories = PLATFORM_EXPERIENCE_CATEGORIES;
+  isSubmittingPlatformFeedback = false;
+  platformFeedbackError = '';
+  platformFeedbackNotice: { type: 'success' | 'info'; message: string } | null = null;
 
   private readonly defaultPopularCities: string[] = [
     'Bengaluru',
@@ -2080,6 +2264,11 @@ export class HomeComponent implements OnInit {
 
     this.authService.currentUser$.subscribe(user => {
       this.currentUser = user;
+      if (user && user.role === 'ROLE_CUSTOMER') {
+        this.loadMyPlatformReview();
+      } else {
+        this.myPlatformReview = null;
+      }
     });
   }
 
@@ -2214,6 +2403,13 @@ export class HomeComponent implements OnInit {
     }
   }
 
+  private formatExperienceCategory(category?: string | null): string | null {
+    const upper = (category || '').trim().toUpperCase();
+    if (!upper) return null;
+    const found = this.platformExperienceCategories.find(c => c.value === upper);
+    return found ? found.label : null;
+  }
+
   private loadFeaturedTestimonials() {
     this.reviewService.getFeaturedReviews(9).subscribe(items => {
       if (!Array.isArray(items) || items.length === 0) {
@@ -2230,12 +2426,18 @@ export class HomeComponent implements OnInit {
           const serviceType = (item.serviceType || '').toUpperCase();
           const role = serviceType === 'BUS'
             ? 'Verified Bus Traveller'
-            : (serviceType === 'HOTEL' ? 'Verified Hotel Guest' : 'Verified Traveller');
+            : (serviceType === 'HOTEL' ? 'Verified Hotel Guest' : (item.verifiedTrip ? 'Verified Traveller' : 'TravelEasy Member'));
+          const categoryLabel = serviceType === 'PLATFORM' ? this.formatExperienceCategory(item.experienceCategory) : null;
+          const contextLabel = serviceType === 'PLATFORM'
+            ? (categoryLabel || 'TravelEasy Platform')
+            : (item.serviceTitle ? item.serviceTitle.trim() : undefined);
           return {
             name: (item.customerName || '').trim() || 'TravelEasy Traveller',
             review: item.comment.trim(),
             rating,
-            role
+            role,
+            contextLabel,
+            verified: serviceType === 'BUS' || serviceType === 'HOTEL' || Boolean(item.verifiedTrip)
           };
         });
 
@@ -2398,5 +2600,111 @@ export class HomeComponent implements OnInit {
     if (index >= 0 && index < this.totalTestimonialPages) {
       this.testimonialPage = index;
     }
+  }
+
+  private loadMyPlatformReview() {
+    if (typeof this.reviewService.getMyReviews !== 'function') {
+      return;
+    }
+    this.reviewService.getMyReviews().subscribe({
+      next: (reviews) => {
+        const list = Array.isArray(reviews) ? reviews : [];
+        this.myPlatformReview = list.find(r => (r?.serviceType || '').toUpperCase() === 'PLATFORM') || null;
+      },
+      error: () => {
+        this.myPlatformReview = null;
+      }
+    });
+  }
+
+  openPlatformFeedback() {
+    if (!this.currentUser) {
+      this.platformFeedbackNotice = {
+        type: 'info',
+        message: 'Sign in with your Traveller account to share feedback about TravelEasy.'
+      };
+      return;
+    }
+    if (this.currentUser.role !== 'ROLE_CUSTOMER') {
+      this.platformFeedbackNotice = {
+        type: 'info',
+        message: 'Platform reviews can only be submitted from a Traveller account.'
+      };
+      return;
+    }
+
+    this.platformFeedbackNotice = null;
+    this.platformFeedbackError = '';
+    this.isSubmittingPlatformFeedback = false;
+    this.hoverPlatformRating = 0;
+
+    if (this.myPlatformReview) {
+      this.platformFeedbackRating = this.myPlatformReview.rating || 5;
+      this.platformFeedbackComment = this.myPlatformReview.comment || '';
+      const cat = (this.myPlatformReview.experienceCategory || 'OVERALL').toUpperCase() as PlatformExperienceCategory;
+      this.platformFeedbackCategory = this.platformExperienceCategories.some(c => c.value === cat) ? cat : 'OVERALL';
+    } else {
+      this.platformFeedbackRating = 5;
+      this.platformFeedbackComment = '';
+      this.platformFeedbackCategory = 'OVERALL';
+    }
+    this.showPlatformFeedbackModal = true;
+  }
+
+  closePlatformFeedbackModal() {
+    if (this.isSubmittingPlatformFeedback) return;
+    this.showPlatformFeedbackModal = false;
+    this.platformFeedbackError = '';
+  }
+
+  submitPlatformFeedback() {
+    if (!this.currentUser || this.currentUser.role !== 'ROLE_CUSTOMER' || this.isSubmittingPlatformFeedback) {
+      return;
+    }
+    const trimmedComment = (this.platformFeedbackComment || '').trim();
+    if (this.platformFeedbackRating < 1 || this.platformFeedbackRating > 5) {
+      this.platformFeedbackError = 'Please select a star rating between 1 and 5.';
+      return;
+    }
+    if (!trimmedComment) {
+      this.platformFeedbackError = 'Please write a short review before submitting.';
+      return;
+    }
+
+    this.isSubmittingPlatformFeedback = true;
+    this.platformFeedbackError = '';
+
+    const request$ = this.myPlatformReview?.id
+      ? this.reviewService.updateReview(this.myPlatformReview.id, {
+          rating: this.platformFeedbackRating,
+          comment: trimmedComment,
+          experienceCategory: this.platformFeedbackCategory
+        })
+      : this.reviewService.submitReview({
+          serviceType: 'PLATFORM',
+          experienceCategory: this.platformFeedbackCategory,
+          rating: this.platformFeedbackRating,
+          comment: trimmedComment
+        });
+
+    request$.subscribe({
+      next: (saved) => {
+        this.isSubmittingPlatformFeedback = false;
+        this.myPlatformReview = saved;
+        this.showPlatformFeedbackModal = false;
+        this.platformFeedbackNotice = {
+          type: 'success',
+          message: 'Thank you! Your TravelEasy feedback has been saved.'
+        };
+        this.loadFeaturedTestimonials();
+      },
+      error: (err) => {
+        this.isSubmittingPlatformFeedback = false;
+        this.platformFeedbackError = err?.error?.message || 'Unable to save feedback right now. Please try again.';
+        if (err?.status === 409) {
+          this.loadMyPlatformReview();
+        }
+      }
+    });
   }
 }

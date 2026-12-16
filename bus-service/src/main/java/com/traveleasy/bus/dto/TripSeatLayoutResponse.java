@@ -32,8 +32,11 @@ public class TripSeatLayoutResponse {
     private String origin;
     private String destination;
     private String travelDate;
+    private String arrivalDate;
     private String departureTime;
     private String arrivalTime;
+    private String departureDateTime;
+    private String arrivalDateTime;
     private String boardingPoints;
     private String droppingPoints;
 

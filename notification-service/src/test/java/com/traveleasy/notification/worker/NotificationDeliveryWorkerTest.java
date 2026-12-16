@@ -289,4 +289,68 @@ public class NotificationDeliveryWorkerTest {
         assertEquals("re_stale_recovered_999", recovered.getProviderMessageId());
         assertNull(recovered.getLockedBy());
     }
+
+    @Test
+    void testHasActionableDeliveries_PreCheckAccuracyAndIdleSafety() {
+        Instant now = Instant.now();
+        Instant staleThreshold = now.minus(5, ChronoUnit.MINUTES);
+
+        // Empty table -> no actionable deliveries; worker completes cleanly without interactions
+        assertFalse(deliveryRepository.hasActionableDeliveries(now, staleThreshold));
+        deliveryWorker.processPendingDeliveries();
+
+        // Future nextRetryAt PENDING row -> not actionable yet
+        deliveryRepository.save(NotificationDelivery.builder()
+                .deliveryRef("DEL-FUTURE-" + UUID.randomUUID())
+                .eventId("EVT-FUTURE")
+                .channel("EMAIL")
+                .recipientEmail("future@traveleasy.com")
+                .recipientRole(RecipientRole.TRAVELLER)
+                .subject("Future Retry")
+                .templateName("default")
+                .templateDataJson("{}")
+                .status("PENDING")
+                .nextRetryAt(now.plus(5, ChronoUnit.MINUTES))
+                .retryCount(1)
+                .maxRetries(4)
+                .createdAt(now)
+                .build());
+        assertFalse(deliveryRepository.hasActionableDeliveries(now, staleThreshold));
+
+        // Fresh IN_FLIGHT row -> not actionable yet
+        deliveryRepository.save(NotificationDelivery.builder()
+                .deliveryRef("DEL-ACTIVE-" + UUID.randomUUID())
+                .eventId("EVT-ACTIVE")
+                .channel("EMAIL")
+                .recipientEmail("active@traveleasy.com")
+                .recipientRole(RecipientRole.TRAVELLER)
+                .subject("Active In Flight")
+                .templateName("default")
+                .templateDataJson("{}")
+                .status("IN_FLIGHT")
+                .lockedBy("active-worker")
+                .lastAttemptAt(now.minus(1, ChronoUnit.MINUTES))
+                .retryCount(0)
+                .maxRetries(4)
+                .createdAt(now.minus(2, ChronoUnit.MINUTES))
+                .build());
+        assertFalse(deliveryRepository.hasActionableDeliveries(now, staleThreshold));
+
+        // Ready PENDING row -> actionable!
+        deliveryRepository.save(NotificationDelivery.builder()
+                .deliveryRef("DEL-READY-" + UUID.randomUUID())
+                .eventId("EVT-READY")
+                .channel("EMAIL")
+                .recipientEmail("ready@traveleasy.com")
+                .recipientRole(RecipientRole.TRAVELLER)
+                .subject("Ready Pending")
+                .templateName("default")
+                .templateDataJson("{}")
+                .status("PENDING")
+                .retryCount(0)
+                .maxRetries(4)
+                .createdAt(now)
+                .build());
+        assertTrue(deliveryRepository.hasActionableDeliveries(now, staleThreshold));
+    }
 }

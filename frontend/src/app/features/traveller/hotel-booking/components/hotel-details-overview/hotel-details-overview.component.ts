@@ -2,6 +2,7 @@ import { Component, Input, Output, EventEmitter, OnInit, OnChanges, SimpleChange
 import { CommonModule } from '@angular/common';
 import { HotelPublicDto, HotelImage } from '../../../../../models/hotel.model';
 import { resolveImageUrl, DEFAULT_HOTEL_PLACEHOLDER } from '../../../../../shared/utils/image-url.util';
+import { HotelBookingReviewSummary } from '../../../bookings/models/hotel-booking-view.model';
 
 export interface AmenityBadge {
   label: string;
@@ -98,15 +99,31 @@ export interface AmenityBadge {
         <div class="col-xl-6 col-lg-6 col-md-12 d-flex flex-column justify-content-between">
           <div>
 
-            <!-- Header Row: Name & Property Type Badge -->
-            <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
-              <h3 class="hotel-title fw-bold text-navy mb-0">{{ hotel?.name || 'Hotel Details' }}</h3>
-              <span class="badge property-type-badge rounded-pill fw-semibold">
-                {{ hotel?.propertyType || 'Hotel' }}
-              </span>
-              <span *ngIf="hotel?.starRating" class="badge bg-warning-subtle text-warning-emphasis rounded-pill small fw-semibold">
-                <i class="fa-solid fa-star text-warning me-1"></i>{{ hotel?.starRating }} Star
-              </span>
+            <!-- Header Row: Name, Property Classification & Guest Review Score -->
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <h3 class="hotel-title fw-bold text-navy mb-0">{{ hotel?.name || 'Hotel Details' }}</h3>
+                <span class="badge property-type-badge rounded-pill fw-semibold">
+                  {{ hotel?.propertyType || 'Hotel' }}
+                </span>
+                <span *ngIf="hotel?.starRating" class="property-tier-badge" title="Official hotel star classification">
+                  <i class="fa-solid fa-award me-1" aria-hidden="true"></i>{{ hotel?.starRating }}-Star Category
+                </span>
+              </div>
+
+              <button
+                *ngIf="reviewSummary as rs"
+                type="button"
+                class="guest-rating-jump-pill"
+                (click)="viewReviews.emit()"
+                [title]="'Jump to ' + rs.formattedReviewCount + ' verified guest reviews'"
+                [attr.aria-label]="'Guest rating ' + rs.formattedRating + ' out of 5 from ' + rs.formattedReviewCount + ' reviews. Jump to guest reviews.'"
+              >
+                <span class="guest-score-chip">{{ rs.formattedRating }}/5</span>
+                <span class="guest-score-text">Guest Rating</span>
+                <span class="guest-score-count">({{ rs.formattedReviewCount }} {{ rs.reviewCount === 1 ? 'review' : 'reviews' }})</span>
+                <i class="fa-solid fa-chevron-down guest-score-arrow" aria-hidden="true"></i>
+              </button>
             </div>
 
             <!-- Location -->
@@ -313,14 +330,80 @@ export interface AmenityBadge {
       border-radius: 8px;
       padding: 4px 10px;
     }
+
+    .property-tier-badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #475569;
+      background: #F1F5F9;
+      border: 1px solid #CBD5E1;
+      border-radius: 999px;
+      padding: 4px 10px;
+    }
+
+    .property-tier-badge i {
+      color: #64748B;
+      font-size: 0.74rem;
+    }
+
+    .guest-rating-jump-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 0.78rem;
+      background: #ECFEFF;
+      border: 1px solid #A5F3FC;
+      border-radius: 999px;
+      padding: 3px 11px 3px 4px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .guest-rating-jump-pill:hover {
+      background: #CFFAFE;
+      border-color: #0891B2;
+      box-shadow: 0 2px 8px rgba(8, 145, 178, 0.14);
+    }
+
+    .guest-score-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #0891B2;
+      color: #FFFFFF;
+      font-weight: 800;
+      font-size: 0.75rem;
+      border-radius: 999px;
+      padding: 2px 8px;
+      line-height: 1.3;
+    }
+
+    .guest-score-text {
+      font-weight: 700;
+      color: #0E7490;
+    }
+
+    .guest-score-count {
+      color: #475569;
+      font-weight: 500;
+    }
+
+    .guest-score-arrow {
+      font-size: 0.65rem;
+      color: #0891B2;
+    }
   `]
 })
 export class HotelDetailsOverviewComponent implements OnInit, OnChanges {
   @Input({ required: true }) hotel!: HotelPublicDto;
   @Input() images: HotelImage[] = [];
   @Input() isSaved = false;
+  @Input() reviewSummary: HotelBookingReviewSummary | null = null;
 
   @Output() toggleFavourite = new EventEmitter<HotelPublicDto>();
+  @Output() viewReviews = new EventEmitter<void>();
 
   activeImageIndex = 0;
   fallbackImage = DEFAULT_HOTEL_PLACEHOLDER;

@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,6 +33,9 @@ public interface BusScheduleRepository extends JpaRepository<BusSchedule, Long> 
             @Param("travelDate") LocalDate travelDate);
 
     List<BusSchedule> findByBusId(Long busId);
+
+    @Query("SELECT s.id, s.busId FROM BusSchedule s WHERE s.busId IN :busIds")
+    List<Object[]> findScheduleIdsByBusIdIn(@Param("busIds") Collection<Long> busIds);
 
     @Query("SELECT s FROM BusSchedule s WHERE s.busId = :busId AND (s.status IS NULL OR UPPER(s.status) != 'CANCELLED')")
     List<BusSchedule> findActiveSchedulesByBusId(@Param("busId") Long busId);

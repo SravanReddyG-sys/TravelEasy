@@ -25,7 +25,7 @@ export const HOTEL_CANCELLATION_POLICY_SUMMARY_LINES: ReadonlyArray<string> = [
   '≥ 48 hours before check-in: 100% refund',
   '24 – 48 hours before check-in: 50% refund',
   '< 24 hours before check-in: 0% refund',
-  'After 2:00 PM on check-in day: 0% refund'
+  'On or after 2:00 PM on check-in day: Cancellation unavailable'
 ];
 
 export const HOTEL_CANCELLATION_REASON_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [

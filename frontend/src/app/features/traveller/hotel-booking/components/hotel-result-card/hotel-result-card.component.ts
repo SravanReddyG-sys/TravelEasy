@@ -47,8 +47,29 @@ export interface AmenityBadge {
         <!-- Column 2: Hotel Details & Amenities -->
         <div class="col-lg-5 col-md-7 p-3 p-md-4 d-flex flex-column justify-content-between">
           <div>
-            <!-- Hotel Name -->
-            <h5 class="hotel-title fw-bold text-navy mb-1">{{ hotel.name || 'Unnamed Hotel' }}</h5>
+            <!-- Hotel Name & Classification / Guest Rating Row -->
+            <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+              <h5 class="hotel-title fw-bold text-navy mb-0">{{ hotel.name || 'Unnamed Hotel' }}</h5>
+              <span *ngIf="hotel.starRating && hotel.starRating > 0"
+                    class="property-tier-badge"
+                    title="Official hotel star classification">
+                <i class="fa-solid fa-award me-1" aria-hidden="true"></i>{{ hotel.starRating }}-Star Category
+              </span>
+            </div>
+
+            <!-- Real Guest Rating Pill (or neutral New badge when unreviewed) -->
+            <div class="mb-2">
+              <span *ngIf="hasGuestReviews; else noGuestReviewsTpl"
+                    class="guest-rating-pill"
+                    [attr.aria-label]="'Guest rating ' + formattedGuestRating + ' out of 5 from ' + hotel.reviewCount + ' reviews'">
+                <span class="guest-score-chip">{{ formattedGuestRating }}/5</span>
+                <span class="guest-score-text">Guest Rating</span>
+                <span class="guest-score-count">({{ hotel.reviewCount }} {{ hotel.reviewCount === 1 ? 'review' : 'reviews' }})</span>
+              </span>
+              <ng-template #noGuestReviewsTpl>
+                <span class="guest-rating-empty-pill">New · No guest reviews yet</span>
+              </ng-template>
+            </div>
 
             <!-- Location -->
             <div class="hotel-location text-muted small mb-2 d-flex align-items-center">
@@ -207,6 +228,69 @@ export interface AmenityBadge {
       color: #0F172A;
     }
 
+    .property-tier-badge {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: #475569;
+      background: #F1F5F9;
+      border: 1px solid #CBD5E1;
+      border-radius: 999px;
+      padding: 2px 9px;
+    }
+
+    .property-tier-badge i {
+      color: #64748B;
+      font-size: 0.7rem;
+    }
+
+    .guest-rating-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      background: #ECFEFF;
+      border: 1px solid #A5F3FC;
+      border-radius: 999px;
+      padding: 2px 10px 2px 3px;
+    }
+
+    .guest-score-chip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: #0891B2;
+      color: #FFFFFF;
+      font-weight: 800;
+      font-size: 0.72rem;
+      border-radius: 999px;
+      padding: 2px 7px;
+      line-height: 1.3;
+    }
+
+    .guest-score-text {
+      color: #0E7490;
+      font-weight: 700;
+    }
+
+    .guest-score-count {
+      color: #475569;
+      font-weight: 500;
+    }
+
+    .guest-rating-empty-pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.73rem;
+      font-weight: 600;
+      color: #64748B;
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 999px;
+      padding: 2px 10px;
+    }
+
     .hotel-description {
       display: -webkit-box;
       -webkit-line-clamp: 2;
@@ -309,6 +393,16 @@ export class HotelResultCardComponent {
 
   get resolvedImageUrl(): string {
     return resolveImageUrl(this.hotel?.imageUrl, this.fallbackImage);
+  }
+
+  get hasGuestReviews(): boolean {
+    return Number(this.hotel?.reviewCount || 0) > 0
+      && typeof this.hotel?.guestRating === 'number'
+      && this.hotel.guestRating > 0;
+  }
+
+  get formattedGuestRating(): string {
+    return this.hasGuestReviews ? Number(this.hotel.guestRating).toFixed(1) : '0.0';
   }
 
   get locationText(): string {

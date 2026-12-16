@@ -21,6 +21,25 @@ public interface NotificationDeliveryRepository extends JpaRepository<Notificati
 
     List<NotificationDelivery> findByLockedByAndStatus(String lockedBy, String status);
 
+    @Query(value = "SELECT CASE WHEN EXISTS (" +
+                   "    SELECT 1 FROM notification_deliveries " +
+                   "    WHERE channel = 'EMAIL' " +
+                   "      AND status = 'PENDING' " +
+                   "      AND (next_retry_at IS NULL OR next_retry_at <= :utcNow)" +
+                   ") OR EXISTS (" +
+                   "    SELECT 1 FROM notification_deliveries " +
+                   "    WHERE channel = 'EMAIL' " +
+                   "      AND status = 'IN_FLIGHT' " +
+                   "      AND last_attempt_at < :staleThreshold " +
+                   "      AND (next_retry_at IS NULL OR next_retry_at <= :utcNow)" +
+                   ") THEN 1 ELSE 0 END", nativeQuery = true)
+    int existsActionableDelivery(@Param("utcNow") Instant utcNow,
+                                 @Param("staleThreshold") Instant staleThreshold);
+
+    default boolean hasActionableDeliveries(Instant utcNow, Instant staleThreshold) {
+        return existsActionableDelivery(utcNow, staleThreshold) > 0;
+    }
+
     @Transactional
     @Modifying
     @Query(value = "UPDATE notification_deliveries " +

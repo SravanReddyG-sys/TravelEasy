@@ -90,6 +90,14 @@ export class BookingService {
     return this.http.post(`${this.apiUrl}/reviews`, reviewData);
   }
 
+  updateReview(reviewId: number, reviewData: any): Observable<any> {
+    return this.http.put(`${this.apiUrl}/reviews/${reviewId}`, reviewData);
+  }
+
+  getMyReviews(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.apiUrl}/reviews/my`);
+  }
+
   getReviews(serviceType: string, serviceId: number): Observable<any[]> {
     return this.http.get<any[]>(`${this.apiUrl}/reviews/service/${serviceType}/${serviceId}`);
   }

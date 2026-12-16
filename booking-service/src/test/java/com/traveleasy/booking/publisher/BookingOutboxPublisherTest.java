@@ -69,6 +69,7 @@ public class BookingOutboxPublisherTest {
     void testDispatch_Http202Accepted_MarksPublished() {
         BookingOutboxEvent event = createTestEvent(1L, "BKG-EVT-1-CONFIRMED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -89,6 +90,7 @@ public class BookingOutboxPublisherTest {
     void testDispatch_Http200Ok_MarksPublished() {
         BookingOutboxEvent event = createTestEvent(2L, "BKG-EVT-2-CONFIRMED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -108,6 +110,7 @@ public class BookingOutboxPublisherTest {
     void testDispatch_Http400BadRequest_MarksFailed() {
         BookingOutboxEvent event = createTestEvent(3L, "BKG-EVT-3-CONFIRMED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -127,6 +130,7 @@ public class BookingOutboxPublisherTest {
     void testDispatch_Http401Unauthorized_MarksFailed() {
         BookingOutboxEvent event = createTestEvent(4L, "BKG-EVT-4-CONFIRMED", 0, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -146,6 +150,7 @@ public class BookingOutboxPublisherTest {
     void testDispatch_Http500InternalError_SchedulesRetry() {
         BookingOutboxEvent event = createTestEvent(5L, "BKG-EVT-5-CONFIRMED", 1, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -166,6 +171,7 @@ public class BookingOutboxPublisherTest {
         // Event currently at attempt 4 with maxRetries 5
         BookingOutboxEvent event = createTestEvent(6L, "BKG-EVT-6-CONFIRMED", 4, 5);
 
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(true);
         when(outboxRepository.claimPendingEvents(anyString(), any(), any(), anyInt())).thenReturn(1);
         when(outboxRepository.findByLockedByAndStatus(anyString(), eq("IN_FLIGHT"))).thenReturn(List.of(event));
         when(tokenService.generateInternalToken()).thenReturn("mock.jwt.token");
@@ -179,5 +185,17 @@ public class BookingOutboxPublisherTest {
         mockServer.verify();
         // 4 + 1 = 5 >= maxRetries -> FAILED
         verify(outboxRepository).recordFailureAndUnlock(eq(6L), eq("FAILED"), eq(5), isNull(), contains("Max retries exceeded"), anyString());
+    }
+
+    @Test
+    @DisplayName("Idle poll skips UPDATE claim when no actionable outbox events exist")
+    void testIdlePoll_NoActionableEvents_SkipsClaimUpdate() {
+        when(outboxRepository.hasActionableEvents(any())).thenReturn(false);
+
+        publisher.publishOutboxEvents();
+
+        verify(outboxRepository).hasActionableEvents(any());
+        verify(outboxRepository, never()).claimPendingEvents(anyString(), any(), any(), anyInt());
+        verify(outboxRepository, never()).findByLockedByAndStatus(anyString(), anyString());
     }
 }

@@ -23,8 +23,8 @@ describe('HotelBookingCardComponent', () => {
         serviceType: 'HOTEL',
         serviceId: 42,
         serviceTitle: 'GSR Grand Premium',
-        checkInDate: '2026-11-11',
-        checkOutDate: '2026-11-12',
+        checkInDate: '2027-11-11',
+        checkOutDate: '2027-11-12',
         totalAmount: 2499,
         status: 'CONFIRMED'
       },

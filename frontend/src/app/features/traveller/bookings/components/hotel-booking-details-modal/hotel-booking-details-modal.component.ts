@@ -137,9 +137,17 @@ interface HotelModalTabDefinition {
                 </div>
               </div>
 
-              <div class="summary-status-slot">
+              <div class="summary-status-slot d-flex flex-wrap align-items-center gap-2">
                 <span class="modal-status-pill" [ngClass]="vm.statusBadgeClass">
                   {{ vm.statusLabel }}
+                </span>
+                <span
+                  *ngIf="vm.timeBadge as tb"
+                  class="modal-time-pill"
+                  [ngClass]="tb.badgeClass"
+                >
+                  <i [class]="tb.iconClass" aria-hidden="true"></i>
+                  <span>{{ tb.label }}</span>
                 </span>
               </div>
             </div>
@@ -535,6 +543,38 @@ interface HotelModalTabDefinition {
             </div>
           </div>
         </div>
+
+        <footer class="hotel-modal-footer">
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button
+              *ngIf="bookingCard?.isCompleted && !isReviewed"
+              type="button"
+              class="btn-hotel-modal-review"
+              (click)="rateReview.emit(bookingCard?.raw || bookingCard)"
+            >
+              <i class="fa-solid fa-star me-1" aria-hidden="true"></i>Rate &amp; Review Stay
+            </button>
+            <ng-container *ngIf="bookingCard?.isCompleted && isReviewed">
+              <span class="hotel-modal-reviewed-pill">
+                <i class="fa-solid fa-star me-1" aria-hidden="true"></i>Reviewed
+              </span>
+              <button
+                type="button"
+                class="btn-hotel-modal-review"
+                (click)="rateReview.emit(bookingCard?.raw || bookingCard)"
+              >
+                <i class="fa-regular fa-pen-to-square me-1" aria-hidden="true"></i>Edit Review
+              </button>
+            </ng-container>
+          </div>
+          <button
+            type="button"
+            class="btn-hotel-modal-close"
+            (click)="requestClose()"
+          >
+            Close
+          </button>
+        </footer>
       </div>
     </dialog>
   `,
@@ -836,6 +876,20 @@ interface HotelModalTabDefinition {
     .hotel-status-checked-in { background: #ccfbf1; color: #0f766e; }
     .hotel-status-checked-out { background: #f1f5f9; color: #334155; }
     .hotel-status-no-show { background: #fef3c7; color: #b45309; }
+
+    .modal-time-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .time-badge-upcoming { background: #fef3c7; color: #b45309; border: 1px solid #fde68a; }
+    .time-badge-ongoing { background: #ecfeff; color: #0e7490; border: 1px solid #a5f3fc; }
+    .time-badge-completed { background: #dbeafe; color: #1d4ed8; border: 1px solid #bfdbfe; }
 
     /* Non-blocking Enrichment Banners */
     .hotel-enrichment-banner,
@@ -1542,6 +1596,59 @@ interface HotelModalTabDefinition {
         flex-wrap: wrap;
       }
     }
+
+    .hotel-modal-footer {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 24px;
+      border-block-start: 1px solid #f1f5f9;
+      background: #f8fafc;
+    }
+
+    .btn-hotel-modal-review {
+      background: #ffffff;
+      color: #0875e1;
+      border: 1px solid #bfdbfe;
+      border-radius: 999px;
+      padding: 7px 16px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-hotel-modal-review:hover {
+      background: #eff6ff;
+    }
+
+    .hotel-modal-reviewed-pill {
+      display: inline-flex;
+      align-items: center;
+      background: #ecfdf5;
+      color: #059669;
+      border: 1px solid #a7f3d0;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+
+    .btn-hotel-modal-close {
+      background: #64748b;
+      color: #ffffff;
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 18px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .btn-hotel-modal-close:hover {
+      background: #475569;
+    }
   `]
 })
 export class HotelBookingDetailsModalComponent implements AfterViewInit, OnChanges, OnDestroy {
@@ -1553,8 +1660,10 @@ export class HotelBookingDetailsModalComponent implements AfterViewInit, OnChang
   @Input() reviews: any[] | null = null;
   @Input() isLoadingDetails = false;
   @Input() detailsError: string | null = null;
+  @Input() isReviewed = false;
 
   @Output() closeDetails = new EventEmitter<void>();
+  @Output() rateReview = new EventEmitter<any>();
 
   @ViewChild('hotelDialog') dialogRef?: ElementRef<HTMLDialogElement>;
   @ViewChildren('tabBtn') tabButtons?: QueryList<ElementRef<HTMLButtonElement>>;

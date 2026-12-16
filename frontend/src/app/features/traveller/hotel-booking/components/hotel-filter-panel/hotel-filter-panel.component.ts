@@ -125,6 +125,88 @@ export interface AmenityOption {
         </div>
       </div>
 
+      <!-- 4. Guest Rating -->
+      <div class="filter-section border-top pt-3 mt-1">
+        <div class="section-toggle d-flex justify-content-between align-items-center mb-2" (click)="sectionsOpen.guestRating = !sectionsOpen.guestRating">
+          <div class="d-flex align-items-center gap-2">
+            <span class="section-title fw-bold text-navy">Guest Rating</span>
+            <span *ngIf="minRating > 0" class="badge bg-info-subtle text-teal fw-bold smaller py-0 px-2 rounded-pill">
+              {{ minRating }}+
+            </span>
+          </div>
+          <i class="fa-solid fa-chevron-up text-muted smaller transition-transform" [class.rotate-180]="!sectionsOpen.guestRating"></i>
+        </div>
+
+        <div *ngIf="sectionsOpen.guestRating" class="section-content mt-2">
+          <div class="form-check custom-checkbox d-flex align-items-center justify-content-between mb-2">
+            <div class="d-flex align-items-center gap-2">
+              <input
+                type="radio"
+                name="hotelGuestRatingFilter"
+                id="hotel_rating_45"
+                class="form-check-input"
+                [checked]="minRating === 4.5"
+                (change)="setRating(4.5)"
+              >
+              <label class="form-check-label text-dark small cursor-pointer" for="hotel_rating_45">
+                4.5+ Excellent
+              </label>
+            </div>
+            <span class="text-muted smaller">({{ countRating45 }})</span>
+          </div>
+
+          <div class="form-check custom-checkbox d-flex align-items-center justify-content-between mb-2">
+            <div class="d-flex align-items-center gap-2">
+              <input
+                type="radio"
+                name="hotelGuestRatingFilter"
+                id="hotel_rating_40"
+                class="form-check-input"
+                [checked]="minRating === 4.0"
+                (change)="setRating(4.0)"
+              >
+              <label class="form-check-label text-dark small cursor-pointer" for="hotel_rating_40">
+                4.0+ Very Good
+              </label>
+            </div>
+            <span class="text-muted smaller">({{ countRating40 }})</span>
+          </div>
+
+          <div class="form-check custom-checkbox d-flex align-items-center justify-content-between mb-2">
+            <div class="d-flex align-items-center gap-2">
+              <input
+                type="radio"
+                name="hotelGuestRatingFilter"
+                id="hotel_rating_35"
+                class="form-check-input"
+                [checked]="minRating === 3.5"
+                (change)="setRating(3.5)"
+              >
+              <label class="form-check-label text-dark small cursor-pointer" for="hotel_rating_35">
+                3.5+ Good
+              </label>
+            </div>
+            <span class="text-muted smaller">({{ countRating35 }})</span>
+          </div>
+
+          <div class="form-check custom-checkbox d-flex align-items-center justify-content-between mb-1">
+            <div class="d-flex align-items-center gap-2">
+              <input
+                type="radio"
+                name="hotelGuestRatingFilter"
+                id="hotel_rating_all"
+                class="form-check-input"
+                [checked]="minRating === 0"
+                (change)="setRating(0)"
+              >
+              <label class="form-check-label text-dark small cursor-pointer" for="hotel_rating_all">
+                All Ratings
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+
     </div>
   `,
   styles: [`
@@ -227,23 +309,30 @@ export class HotelFilterPanelComponent {
   @Input() selectedPropertyTypes: string[] = [];
   @Input() availableAmenities: AmenityOption[] = [];
   @Input() selectedAmenities: string[] = [];
+  @Input() minRating = 0;
+  @Input() countRating45 = 0;
+  @Input() countRating40 = 0;
+  @Input() countRating35 = 0;
 
   @Output() priceChange = new EventEmitter<{ min: number; max: number }>();
   @Output() propertyTypeChange = new EventEmitter<string[]>();
   @Output() amenityChange = new EventEmitter<string[]>();
+  @Output() ratingChange = new EventEmitter<number>();
   @Output() clearAll = new EventEmitter<void>();
 
   sectionsOpen = {
     price: true,
     propertyType: true,
-    amenities: true
+    amenities: true,
+    guestRating: true
   };
 
   get hasActiveFilters(): boolean {
     const isPriceFiltered = this.maxPriceSelected < this.maxPriceLimit || this.minPriceSelected > this.minPriceLimit;
     const isPropertyFiltered = this.selectedPropertyTypes.length > 0;
     const isAmenityFiltered = this.selectedAmenities.length > 0;
-    return isPriceFiltered || isPropertyFiltered || isAmenityFiltered;
+    const isRatingFiltered = this.minRating > 0;
+    return isPriceFiltered || isPropertyFiltered || isAmenityFiltered || isRatingFiltered;
   }
 
   onPriceSliderChange(val: number) {
@@ -274,11 +363,17 @@ export class HotelFilterPanelComponent {
     this.amenityChange.emit([...this.selectedAmenities]);
   }
 
+  setRating(val: number) {
+    this.minRating = val;
+    this.ratingChange.emit(val);
+  }
+
   onClearAll() {
     this.minPriceSelected = this.minPriceLimit;
     this.maxPriceSelected = this.maxPriceLimit;
     this.selectedPropertyTypes = [];
     this.selectedAmenities = [];
+    this.minRating = 0;
     this.clearAll.emit();
   }
 }
