@@ -16,6 +16,7 @@ public class ServiceReviewResponse {
     private String customerName;
     private String serviceType;
     private Long serviceId;
+    private Long busId;
     private String serviceTitle;
     private Boolean verifiedTrip;
     private Integer rating;

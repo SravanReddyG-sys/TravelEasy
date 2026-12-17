@@ -36,11 +36,17 @@ export interface ServiceRatingSummaryItem {
   reviewCount: number;
 }
 
+export interface BusReviewTargetsPayload {
+  busId: number;
+  scheduleIds: number[];
+}
+
 export interface PublicServiceReviewItem {
   id: number;
   customerName: string;
   serviceType: string;
   serviceId: number;
+  busId?: number | null;
   serviceTitle?: string | null;
   verifiedTrip?: boolean | null;
   rating: number;
@@ -110,6 +116,43 @@ export class ReviewService {
     return this.http.post<PublicServiceReviewItem[]>(
       `${this.apiUrl}/service/HOTEL/by-hotels`,
       cleanIds
+    ).pipe(
+      timeout(5000)
+    );
+  }
+
+  getBusBatchSummaries(targets: BusReviewTargetsPayload[]): Observable<Record<string, ServiceRatingSummaryItem>> {
+    const cleanTargets = (targets || [])
+      .filter(t => t && Number(t.busId) > 0)
+      .map(t => ({
+        busId: Number(t.busId),
+        scheduleIds: Array.from(new Set((t.scheduleIds || []).map(Number).filter(id => id > 0)))
+      }));
+    if (cleanTargets.length === 0) {
+      return of({});
+    }
+    return this.http.post<Record<string, ServiceRatingSummaryItem>>(
+      `${this.apiUrl}/service/BUS/batch-summary`,
+      cleanTargets
+    ).pipe(
+      timeout(4000),
+      catchError(() => of({}))
+    );
+  }
+
+  getBusReviewsByTargetsBatch(targets: BusReviewTargetsPayload[]): Observable<PublicServiceReviewItem[]> {
+    const cleanTargets = (targets || [])
+      .filter(t => t && Number(t.busId) > 0)
+      .map(t => ({
+        busId: Number(t.busId),
+        scheduleIds: Array.from(new Set((t.scheduleIds || []).map(Number).filter(id => id > 0)))
+      }));
+    if (cleanTargets.length === 0) {
+      return of([]);
+    }
+    return this.http.post<PublicServiceReviewItem[]>(
+      `${this.apiUrl}/service/BUS/by-targets-batch`,
+      cleanTargets
     ).pipe(
       timeout(5000)
     );

@@ -360,6 +360,7 @@ public class ReviewController {
                         : "TravelEasy Traveller")
                 .serviceType(r.getServiceType())
                 .serviceId(r.getServiceId())
+                .busId(r.getBusId())
                 .serviceTitle(r.getServiceTitle())
                 .verifiedTrip(r.getVerifiedTrip() != null
                         ? r.getVerifiedTrip()
@@ -401,19 +402,7 @@ public class ReviewController {
 
         Set<Long> busIdSet = new HashSet<>();
         Map<Long, Long> scheduleToBusMap = new HashMap<>();
-        for (BusReviewTargetsRequest t : targets) {
-            if (t == null || t.getBusId() == null || t.getBusId() <= 0) {
-                continue;
-            }
-            busIdSet.add(t.getBusId());
-            if (t.getScheduleIds() != null) {
-                for (Long schedId : t.getScheduleIds()) {
-                    if (schedId != null && schedId > 0) {
-                        scheduleToBusMap.putIfAbsent(schedId, t.getBusId());
-                    }
-                }
-            }
-        }
+        populateBusTargetsLookup(targets, busIdSet, scheduleToBusMap);
 
         if (busIdSet.isEmpty()) {
             return ResponseEntity.ok(Collections.emptyMap());
@@ -553,6 +542,73 @@ public class ReviewController {
                 .map(this::mapToServiceReviewResponse)
                 .toList();
         return ResponseEntity.ok(reviews);
+    }
+
+    /**
+     * Public sanitized review list across an operator's bus fleet, resolving both direct busId
+     * and legacy schedule-only reviews back to their owning busId.
+     */
+    @PostMapping("/service/BUS/by-targets-batch")
+    public ResponseEntity<List<ServiceReviewResponse>> getBusReviewsByTargetsBatch(
+            @RequestBody(required = false) List<BusReviewTargetsRequest> targets) {
+        if (targets == null || targets.isEmpty()) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
+
+        Set<Long> busIdSet = new HashSet<>();
+        Map<Long, Long> scheduleToBusMap = new HashMap<>();
+        populateBusTargetsLookup(targets, busIdSet, scheduleToBusMap);
+        if (busIdSet.isEmpty()) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
+
+        List<Long> busIdsArg = new java.util.ArrayList<>(busIdSet);
+        List<Long> scheduleIdsArg = scheduleToBusMap.isEmpty()
+                ? List.of(-1L)
+                : new java.util.ArrayList<>(scheduleToBusMap.keySet());
+
+        List<Review> matched = reviewRepository.findBusReviewsForTargets(busIdsArg, scheduleIdsArg);
+        List<ServiceReviewResponse> result = new java.util.ArrayList<>();
+        Set<Long> seenReviewIds = new HashSet<>();
+
+        for (Review r : matched) {
+            if (r == null) {
+                continue;
+            }
+            Long resolvedBusId = (r.getBusId() != null && busIdSet.contains(r.getBusId()))
+                    ? r.getBusId()
+                    : (r.getServiceId() != null ? scheduleToBusMap.get(r.getServiceId()) : null);
+            if (resolvedBusId == null) {
+                continue;
+            }
+            if (r.getId() != null && !seenReviewIds.add(r.getId())) {
+                continue;
+            }
+            ServiceReviewResponse dto = mapToServiceReviewResponse(r);
+            dto.setBusId(resolvedBusId);
+            result.add(dto);
+        }
+
+        return ResponseEntity.ok(result);
+    }
+
+    private void populateBusTargetsLookup(
+            List<BusReviewTargetsRequest> targets,
+            Set<Long> busIdSet,
+            Map<Long, Long> scheduleToBusMap) {
+        for (BusReviewTargetsRequest t : targets) {
+            if (t == null || t.getBusId() == null || t.getBusId() <= 0) {
+                continue;
+            }
+            busIdSet.add(t.getBusId());
+            if (t.getScheduleIds() != null) {
+                for (Long schedId : t.getScheduleIds()) {
+                    if (schedId != null && schedId > 0) {
+                        scheduleToBusMap.putIfAbsent(schedId, t.getBusId());
+                    }
+                }
+            }
+        }
     }
 
     /**

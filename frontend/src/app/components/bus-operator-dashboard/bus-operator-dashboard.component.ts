@@ -10,6 +10,7 @@ import { catchError, map } from 'rxjs/operators';
 import { AuthService } from '../../services/auth.service';
 import { BusService } from '../../services/bus.service';
 import { BookingService } from '../../services/booking.service';
+import { ReviewService, PublicServiceReviewItem, ServiceRatingSummaryItem, BusReviewTargetsPayload } from '../../services/review.service';
 import { User } from '../../models/user.model';
 import { Route, RouteStop, RoutePoint, CreateRouteRequest, ScheduleStop, Schedule, Bus, BusBasicDetailsForm, BusDocumentsForm } from '../../models/bus.model';
 
@@ -246,6 +247,15 @@ interface TrendDay {
               <span *ngIf="!isSidebarCollapsed">Bookings Manifest</span>
             </a>
 
+            <!-- 6. Reviews & Ratings -->
+            <a class="nav-link-custom"
+               [class.active]="activeNav === 'reviews'"
+               (click)="openOperatorReviewsTab()"
+               title="Reviews & Ratings">
+              <i class="fa-solid fa-star sidebar-icon"></i>
+              <span *ngIf="!isSidebarCollapsed">Reviews &amp; Ratings</span>
+            </a>
+
             <!-- 6. Profile & Account -->
             <a class="nav-link-custom" 
                [class.active]="activeNav === 'profile'" 
@@ -278,10 +288,10 @@ interface TrendDay {
               <p class="text-muted mb-0">Manage your bus services and bookings.</p>
             </div>
 
-            <!-- Summary Cards Row (4 Cards) -->
-            <div class="row g-3 g-xl-4 mb-4">
+            <!-- Summary Cards Row (5 Cards including Fleet Rating KPI) -->
+            <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-5 g-3 mb-4">
               <!-- Card 1: Total Buses -->
-              <div class="col-xl-3 col-sm-6">
+              <div class="col">
                 <div class="metric-card h-100">
                   <div class="metric-icon-box" style="background-color: #e0f2fe; color: #0284c7;">
                     <i class="fa-solid fa-bus"></i>
@@ -294,7 +304,7 @@ interface TrendDay {
               </div>
 
               <!-- Card 2: Active Routes -->
-              <div class="col-xl-3 col-sm-6">
+              <div class="col">
                 <div class="metric-card h-100">
                   <div class="metric-icon-box" style="background-color: #dcfce7; color: #16a34a;">
                     <i class="fa-solid fa-route"></i>
@@ -307,7 +317,7 @@ interface TrendDay {
               </div>
 
               <!-- Card 3: Total Bookings -->
-              <div class="col-xl-3 col-sm-6">
+              <div class="col">
                 <div class="metric-card h-100">
                   <div class="metric-icon-box" style="background-color: #ffedd5; color: #ea580c;">
                     <i class="fa-solid fa-file-invoice"></i>
@@ -320,7 +330,7 @@ interface TrendDay {
               </div>
 
               <!-- Card 4: Revenue (This Month) -->
-              <div class="col-xl-3 col-sm-6">
+              <div class="col">
                 <div class="metric-card h-100">
                   <div class="metric-icon-box" style="background-color: #f3e8ff; color: #9333ea;">
                     <i class="fa-solid fa-chart-line"></i>
@@ -328,6 +338,29 @@ interface TrendDay {
                   <div>
                     <div class="metric-label">Revenue (This Month)</div>
                     <div class="metric-value">{{ formattedMonthlyRevenue }}</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card 5: Fleet Passenger Rating (Real Review Metrics) -->
+              <div class="col">
+                <div class="metric-card metric-card-interactive h-100"
+                     role="button"
+                     (click)="openOperatorReviewsTab()"
+                     title="Inspect passenger reviews & fleet rating breakdown">
+                  <div class="metric-icon-box" style="background-color: #ecfeff; color: #0891b2;">
+                    <i class="fa-solid fa-star"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="metric-label">Fleet Rating</div>
+                    <div class="metric-value d-flex align-items-baseline gap-1">
+                      <span>{{ fleetOverviewRatingSummary.averageRating !== null ? (fleetOverviewRatingSummary.averageRating.toFixed(1) + '/5') : 'New' }}</span>
+                    </div>
+                    <div class="text-muted text-truncate" style="font-size: 11px;">
+                      {{ fleetOverviewRatingSummary.totalReviews > 0
+                        ? (fleetOverviewRatingSummary.totalReviews + (fleetOverviewRatingSummary.totalReviews === 1 ? ' review' : ' reviews'))
+                        : 'No reviews yet' }}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -729,13 +762,26 @@ interface TrendDay {
                            [alt]="bus.busName || bus.busNumber">
                     </div>
 
-                    <!-- Col 2: Bus Identity (Name & Reg Number) -->
+                    <!-- Col 2: Bus Identity (Name, Reg Number & Real Passenger Rating) -->
                     <div class="bus-row-identity-col" style="min-width: 170px; flex: 1.5;">
                       <div class="fw-bold text-dark bus-row-title text-truncate" [title]="bus.busName || (bus.operatorName ? bus.operatorName + ' ' + (bus.model || bus.busType) : 'TravelEasy Coach')">
                         {{ bus.busName || (bus.operatorName ? bus.operatorName + ' ' + (bus.model || bus.busType) : 'TravelEasy Coach') }}
                       </div>
-                      <div class="bus-row-reg fw-bold text-primary small">
-                        {{ bus.busNumber }}
+                      <div class="d-flex flex-wrap align-items-center gap-2 mt-0.5">
+                        <span class="bus-row-reg fw-bold text-primary small">
+                          {{ bus.busNumber }}
+                        </span>
+                        <button *ngIf="hasBusGuestReviews(bus.id); else busUnreviewedBadge"
+                                type="button"
+                                class="bus-guest-rating-chip border-0"
+                                (click)="viewBusReviews(bus, $event)"
+                                title="View passenger reviews for this bus">
+                          <span class="fw-bold">{{ formatBusGuestRating(bus.id) }}/5</span>
+                          <span class="opacity-75 ms-1">({{ getBusReviewSummary(bus.id)?.reviewCount }})</span>
+                        </button>
+                        <ng-template #busUnreviewedBadge>
+                          <span class="bus-unreviewed-chip" title="No passenger reviews yet">No reviews yet</span>
+                        </ng-template>
                       </div>
                     </div>
 
@@ -834,6 +880,10 @@ interface TrendDay {
                           <button type="button" class="dropdown-item d-flex align-items-center gap-2 py-2" (click)="manageSchedulesForBus(bus)">
                             <i class="fa-solid fa-calendar-days text-muted"></i>
                             <span>Manage Schedules</span>
+                          </button>
+                          <button type="button" class="dropdown-item d-flex align-items-center gap-2 py-2" (click)="viewBusReviews(bus, $event)">
+                            <i class="fa-regular fa-comment-dots text-primary"></i>
+                            <span>Passenger Reviews ({{ getBusReviewSummary(bus.id)?.reviewCount || 0 }})</span>
                           </button>
                           <div class="dropdown-divider my-1"></div>
                           <button *ngIf="(bus.status || 'ACTIVE').toUpperCase() === 'ACTIVE'"
@@ -7433,6 +7483,301 @@ interface TrendDay {
             </div>
           </div>
 
+          <!-- ==================== VIEW 5B: PASSENGER REVIEWS & RATINGS ==================== -->
+          <div *ngIf="activeNav === 'reviews'">
+            <!-- Header & Fleet Scope Controls -->
+            <div class="d-flex flex-column flex-lg-row justify-content-between align-items-start align-items-lg-center gap-3 mb-4">
+              <div>
+                <h3 class="fw-bold text-dark mb-1">Passenger Reviews &amp; Ratings</h3>
+                <p class="text-muted small mb-0" *ngIf="selectedReviewBusId === 'ALL'">
+                  Verified passenger feedback across your {{ myBuses.length }} {{ myBuses.length === 1 ? 'bus' : 'buses' }} (including historical schedules).
+                </p>
+                <p class="text-muted small mb-0" *ngIf="selectedReviewBusId !== 'ALL'">
+                  Viewing passenger reviews for
+                  <span class="fw-semibold text-dark">{{ activeReviewScopeBus?.busName || activeReviewScopeBus?.busNumber || 'selected bus' }}</span>
+                  <span *ngIf="activeReviewScopeBus?.busNumber && activeReviewScopeBus?.busName"> ({{ activeReviewScopeBus.busNumber }})</span>
+                </p>
+              </div>
+
+              <div *ngIf="myBuses.length > 0" class="d-flex flex-wrap align-items-center gap-2">
+                <select class="form-select form-select-sm rounded-3 fw-semibold text-dark bg-white bus-review-scope-select"
+                        [ngModel]="selectedReviewBusId"
+                        (ngModelChange)="selectReviewScopeBus($event === 'ALL' ? 'ALL' : +$event)"
+                        aria-label="Filter reviews by bus">
+                  <option value="ALL">All Buses Fleet ({{ myBuses.length }})</option>
+                  <option *ngFor="let b of myBuses" [value]="b.id">
+                    {{ b.busName || b.busNumber }}{{ b.busName ? ' — ' + b.busNumber : '' }} ({{ getBusReviewSummary(b.id)?.reviewCount || 0 }})
+                  </option>
+                </select>
+
+                <button type="button"
+                        class="btn btn-outline-secondary btn-sm rounded-3 d-inline-flex align-items-center gap-2 fw-semibold"
+                        (click)="loadOperatorFleetReviews(true)"
+                        [disabled]="isLoadingOperatorReviews">
+                  <i class="fa-solid fa-rotate" [class.fa-spin]="isLoadingOperatorReviews"></i>
+                  <span>Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Empty State: No Buses Registered -->
+            <div *ngIf="myBuses.length === 0 && !isLoadingBuses" class="card border-0 shadow-sm rounded-4 text-center p-5 bg-white">
+              <div class="rounded-circle d-inline-flex align-items-center justify-content-center mx-auto mb-3"
+                   style="width: 60px; height: 60px; background-color: #ECFEFF; color: #0891B2;">
+                <i class="fa-solid fa-bus fs-4"></i>
+              </div>
+              <h5 class="fw-bold text-dark mb-1">No Buses Registered</h5>
+              <p class="text-muted small mx-auto mb-3" style="max-width: 440px;">
+                Register a bus in your fleet to start collecting verified passenger ratings and reviews.
+              </p>
+              <div>
+                <button type="button" class="btn btn-primary rounded-3 px-4 fw-semibold" (click)="activeNav = 'buses'; startAddBusWizard()">
+                  <i class="fa-solid fa-plus me-1"></i> Register Bus
+                </button>
+              </div>
+            </div>
+
+            <ng-container *ngIf="myBuses.length > 0">
+              <!-- Multi-Bus Breakdown Strip -->
+              <div *ngIf="myBuses.length > 1" class="mb-4">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                  <span class="text-uppercase text-muted fw-bold" style="font-size: 0.72rem; letter-spacing: 0.05em;">
+                    Rating Breakdown by Bus
+                  </span>
+                  <button *ngIf="selectedReviewBusId !== 'ALL'"
+                          type="button"
+                          class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold text-primary"
+                          (click)="selectReviewScopeBus('ALL')">
+                    Show All Buses
+                  </button>
+                </div>
+                <div class="fleet-review-strip">
+                  <button type="button"
+                          class="fleet-bus-pill-card text-start"
+                          [class.active]="selectedReviewBusId === 'ALL'"
+                          (click)="selectReviewScopeBus('ALL')">
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                      <span class="fw-bold text-dark small">All Buses Portfolio</span>
+                      <span class="badge bg-info-subtle text-info rounded-pill" style="font-size: 0.7rem;">
+                        {{ myBuses.length }} buses
+                      </span>
+                    </div>
+                    <div class="text-muted" style="font-size: 0.76rem;">
+                      {{ operatorFleetReviews.length }} total {{ operatorFleetReviews.length === 1 ? 'review' : 'reviews' }}
+                    </div>
+                  </button>
+
+                  <button *ngFor="let card of fleetBusSummaryCards"
+                          type="button"
+                          class="fleet-bus-pill-card text-start"
+                          [class.active]="selectedReviewBusId === card.bus.id"
+                          (click)="selectReviewScopeBus(card.bus.id)">
+                    <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
+                      <span class="fw-bold text-dark small text-truncate" [title]="card.bus.busName || card.bus.busNumber">
+                        {{ card.bus.busName || card.bus.busNumber }}
+                      </span>
+                      <span class="badge bg-light text-dark border flex-shrink-0" style="font-size: 0.68rem;">
+                        {{ card.bus.busNumber }}
+                      </span>
+                    </div>
+                    <div class="d-flex align-items-center justify-content-between gap-2">
+                      <span class="text-muted text-truncate" style="font-size: 0.74rem;">
+                        {{ card.bus.busType || 'Coach' }}
+                      </span>
+                      <span *ngIf="card.reviewCount > 0 && card.averageRating !== null"
+                            class="fw-bold text-info flex-shrink-0" style="font-size: 0.78rem;">
+                        {{ card.averageRating.toFixed(1) }}/5 ({{ card.reviewCount }})
+                      </span>
+                      <span *ngIf="card.reviewCount === 0"
+                            class="text-muted flex-shrink-0" style="font-size: 0.73rem;">
+                        No reviews yet
+                      </span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Error Alert -->
+              <div *ngIf="operatorReviewsError" class="alert alert-danger rounded-4 d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4">
+                <div class="small fw-medium">
+                  <i class="fa-solid fa-triangle-exclamation me-2"></i>{{ operatorReviewsError }}
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-danger rounded-3 fw-semibold" (click)="loadOperatorFleetReviews(true)">
+                  Retry
+                </button>
+              </div>
+
+              <!-- Loading State -->
+              <div *ngIf="isLoadingOperatorReviews && !operatorReviewsLoaded" class="card border-0 shadow-sm rounded-4 p-5 text-center bg-white">
+                <div class="spinner-border text-primary mx-auto mb-3" role="status"></div>
+                <p class="text-muted small mb-0">Loading verified passenger feedback across your fleet...</p>
+              </div>
+
+              <!-- Main Two-Column Review Workspace -->
+              <div *ngIf="!isLoadingOperatorReviews || operatorReviewsLoaded" class="row g-4 align-items-start">
+                <!-- Left Column: Overall Score & Star Breakdown -->
+                <div class="col-lg-4">
+                  <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+                    <div class="text-center pb-3 mb-3 border-bottom">
+                      <ng-container *ngIf="scopedBusReviewSummary.reviewCount > 0 && scopedBusReviewSummary.averageRating !== null; else noBusScopedScoreTpl">
+                        <div class="d-inline-flex align-items-baseline gap-1 mb-1">
+                          <span class="display-4 fw-bold text-dark">{{ scopedBusReviewSummary.averageRating.toFixed(1) }}</span>
+                          <span class="text-muted fw-semibold">/ 5</span>
+                        </div>
+                        <div class="text-warning fs-6 mb-2">
+                          <i *ngFor="let s of [1,2,3,4,5]"
+                             class="fa-star mx-0.5"
+                             [class.fa-solid]="s <= roundedBusScopedAverage"
+                             [class.fa-regular]="s > roundedBusScopedAverage"></i>
+                        </div>
+                        <p class="text-muted small mb-2">
+                          Based on <strong>{{ scopedBusReviewSummary.reviewCount }}</strong>
+                          {{ scopedBusReviewSummary.reviewCount === 1 ? 'passenger review' : 'passenger reviews' }}
+                        </p>
+                        <span *ngIf="scopedBusReviewSummary.verifiedCount > 0"
+                              class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-1 fw-semibold"
+                              style="font-size: 0.72rem;">
+                          <i class="fa-solid fa-circle-check me-1"></i>
+                          {{ scopedBusReviewSummary.verifiedPercent }}% Verified Trips
+                        </span>
+                      </ng-container>
+                      <ng-template #noBusScopedScoreTpl>
+                        <div class="rounded-circle d-inline-flex align-items-center justify-content-center mb-2"
+                             style="width: 52px; height: 52px; background: #F1F5F9; color: #64748B;">
+                          <i class="fa-regular fa-comment-dots fs-4"></i>
+                        </div>
+                        <h5 class="fw-bold text-dark mb-1">No Passenger Reviews Yet</h5>
+                        <p class="text-muted small mb-0">
+                          Ratings will appear automatically once passengers review completed journeys.
+                        </p>
+                      </ng-template>
+                    </div>
+
+                    <div class="d-flex flex-column gap-2">
+                      <div *ngFor="let row of scopedBusRatingBreakdown" class="d-flex align-items-center gap-2 small">
+                        <span class="text-muted fw-semibold text-nowrap" style="width: 34px;">{{ row.star }} ★</span>
+                        <div class="progress flex-grow-1" style="height: 8px; background-color: #E2E8F0; border-radius: 999px;">
+                          <div class="progress-bar"
+                               role="progressbar"
+                               [style.width.%]="row.percent"
+                               style="background-color: #0891B2; border-radius: 999px;"
+                               [attr.aria-valuenow]="row.percent"
+                               aria-valuemin="0"
+                               aria-valuemax="100"></div>
+                        </div>
+                        <span class="text-muted text-end fw-semibold" style="width: 28px; font-size: 0.76rem;">{{ row.count }}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Right Column: Search/Filter Bar + Feedback Feed -->
+                <div class="col-lg-8">
+                  <div class="card border-0 shadow-sm rounded-4 p-4 bg-white">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                      <h5 class="fw-bold text-dark mb-0">
+                        Passenger Feedback ({{ filteredOperatorReviews.length }})
+                      </h5>
+                      <div class="btn-group btn-group-sm" role="group" aria-label="Filter bus reviews by rating">
+                        <button type="button" class="btn" [ngClass]="reviewRatingFilter === 'ALL' ? 'btn-primary' : 'btn-outline-secondary'" (click)="reviewRatingFilter = 'ALL'">All</button>
+                        <button type="button" class="btn" [ngClass]="reviewRatingFilter === '5' ? 'btn-primary' : 'btn-outline-secondary'" (click)="reviewRatingFilter = '5'">5★</button>
+                        <button type="button" class="btn" [ngClass]="reviewRatingFilter === '4' ? 'btn-primary' : 'btn-outline-secondary'" (click)="reviewRatingFilter = '4'">4★</button>
+                        <button type="button" class="btn" [ngClass]="reviewRatingFilter === '3' ? 'btn-primary' : 'btn-outline-secondary'" (click)="reviewRatingFilter = '3'">3★</button>
+                        <button type="button" class="btn" [ngClass]="reviewRatingFilter === 'LOW' ? 'btn-primary' : 'btn-outline-secondary'" (click)="reviewRatingFilter = 'LOW'">1–2★</button>
+                      </div>
+                    </div>
+
+                    <div class="row g-2 mb-3">
+                      <div class="col-sm-8">
+                        <div class="input-group input-group-sm">
+                          <span class="input-group-text bg-white border-end-0 text-muted">
+                            <i class="fa-solid fa-magnifying-glass"></i>
+                          </span>
+                          <input type="text"
+                                 class="form-control border-start-0"
+                                 placeholder="Search passenger, comment, bus number, or route..."
+                                 [(ngModel)]="reviewSearchQuery">
+                        </div>
+                      </div>
+                      <div class="col-sm-4">
+                        <select class="form-select form-select-sm fw-semibold text-dark" [(ngModel)]="reviewSortBy" aria-label="Sort passenger reviews">
+                          <option value="newest">Newest First</option>
+                          <option value="highest">Highest Rated</option>
+                          <option value="lowest">Lowest Rated</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <!-- Empty Feed State -->
+                    <div *ngIf="filteredOperatorReviews.length === 0" class="text-center py-5 border rounded-4 bg-light">
+                      <i class="fa-regular fa-comments text-muted fs-2 mb-2 d-block"></i>
+                      <h6 class="fw-bold text-dark mb-1">
+                        {{ reviewsInSelectedBusScope.length === 0 ? 'No passenger reviews received yet' : 'No reviews match your filters' }}
+                      </h6>
+                      <p class="text-muted small mb-3 mx-auto" style="max-width: 420px;">
+                        {{ reviewsInSelectedBusScope.length === 0
+                          ? 'Verified passengers can submit reviews from My Bookings once their journey date has passed.'
+                          : 'Try clearing the rating filter or search term to inspect all passenger feedback.' }}
+                      </p>
+                      <button *ngIf="hasActiveOperatorReviewFilters()"
+                              type="button"
+                              class="btn btn-sm btn-outline-primary rounded-3 fw-semibold"
+                              (click)="clearOperatorReviewFilters()">
+                        Reset Filters
+                      </button>
+                    </div>
+
+                    <!-- Review Cards List -->
+                    <div *ngIf="filteredOperatorReviews.length > 0" class="fleet-reviews-feed d-flex flex-column gap-3">
+                      <div *ngFor="let rev of filteredOperatorReviews" class="fleet-review-item p-3 rounded-4 border bg-white">
+                        <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                          <div class="d-flex align-items-center gap-2">
+                            <div class="bus-review-guest-avatar">
+                              {{ (rev.customerName || 'P').charAt(0) | uppercase }}
+                            </div>
+                            <div>
+                              <div class="d-flex flex-wrap align-items-center gap-2">
+                                <span class="fw-bold text-dark small">{{ rev.customerName || 'Verified Passenger' }}</span>
+                                <span *ngIf="rev.verifiedTrip"
+                                      class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-0.5 fw-semibold"
+                                      style="font-size: 0.68rem;">
+                                  <i class="fa-solid fa-circle-check me-1"></i>Verified Trip
+                                </span>
+                                <span *ngIf="selectedReviewBusId === 'ALL' && myBuses.length > 1"
+                                      class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2 py-0.5 fw-semibold"
+                                      style="font-size: 0.7rem;">
+                                  <i class="fa-solid fa-bus me-1"></i>{{ resolveReviewBusLabel(rev) }}
+                                </span>
+                                <span *ngIf="resolveReviewRouteLabel(rev) as routeLabel"
+                                      class="badge bg-light text-secondary border rounded-pill px-2 py-0.5 fw-medium"
+                                      style="font-size: 0.69rem;">
+                                  {{ routeLabel }}
+                                </span>
+                              </div>
+                              <small class="text-muted" style="font-size: 0.75rem;">
+                                {{ rev.createdAt | date:'mediumDate' }}
+                                <span *ngIf="rev.updatedAt && rev.updatedAt !== rev.createdAt"> &bull; Edited</span>
+                              </small>
+                            </div>
+                          </div>
+
+                          <div class="d-inline-flex align-items-center gap-1 bg-light border rounded-pill px-2 py-1">
+                            <span class="fw-bold text-dark small">{{ rev.rating }}.0</span>
+                            <i class="fa-solid fa-star text-warning" style="font-size: 0.75rem;"></i>
+                          </div>
+                        </div>
+
+                        <p class="text-secondary small mb-0" style="line-height: 1.55;">
+                          {{ rev.comment || 'No written comment provided.' }}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </ng-container>
+          </div>
+
           <!-- ==================== VIEW 6: PROFILE & ACCOUNT ==================== -->
           <div *ngIf="activeNav === 'profile'">
             <h4 class="fw-bold text-dark mb-4"><i class="fa-solid fa-user-gear text-primary me-2"></i>Operator Profile & Account</h4>
@@ -12461,6 +12806,89 @@ interface TrendDay {
       -webkit-box-orient: vertical;
       overflow: hidden;
     }
+    .metric-card-interactive {
+      cursor: pointer;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+    }
+    .metric-card-interactive:hover {
+      transform: translateY(-2px);
+      border-color: #0891b2;
+      box-shadow: 0 6px 16px rgba(8, 145, 178, 0.12);
+    }
+    .bus-guest-rating-chip {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.72rem;
+      color: #0891b2;
+      background-color: #ecfeff;
+      border: 1px solid #a5f3fc;
+      border-radius: 999px;
+      padding: 1px 8px;
+      cursor: pointer;
+    }
+    .bus-guest-rating-chip:hover {
+      background-color: #cffafe;
+    }
+    .bus-unreviewed-chip {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.71rem;
+      font-weight: 600;
+      color: #64748b;
+      background-color: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 999px;
+      padding: 1px 8px;
+    }
+    .bus-review-scope-select {
+      min-width: 240px;
+      max-width: 340px;
+      border-color: #cbd5e1;
+    }
+    .fleet-review-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 10px;
+    }
+    .fleet-bus-pill-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
+    }
+    .fleet-bus-pill-card:hover {
+      border-color: #0891b2;
+      box-shadow: 0 4px 12px rgba(8, 145, 178, 0.08);
+    }
+    .fleet-bus-pill-card.active {
+      background: #ecfeff;
+      border-color: #0891b2;
+      box-shadow: 0 0 0 1px #0891b2;
+    }
+    .fleet-reviews-feed {
+      max-height: 680px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .fleet-review-item {
+      border-color: #e2e8f0 !important;
+    }
+    .bus-review-guest-avatar {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: #ecfeff;
+      color: #0891b2;
+      border: 1px solid #a5f3fc;
+      font-weight: 700;
+      font-size: 0.85rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
   `]
 })
 export class BusOperatorDashboardComponent implements OnInit, OnDestroy {
@@ -12470,13 +12898,24 @@ export class BusOperatorDashboardComponent implements OnInit, OnDestroy {
   notificationList: FormattedNotification[] = [];
   private notificationSubs: Subscription[] = [];
   currentUser: User | null = null;
-  activeNav: 'dashboard' | 'buses' | 'routes' | 'schedules' | 'bookings' | 'profile' | 'support' = 'dashboard';
+  activeNav: 'dashboard' | 'buses' | 'routes' | 'schedules' | 'bookings' | 'reviews' | 'profile' | 'support' = 'dashboard';
   isSidebarCollapsed = false;
 
   myBuses: Bus[] = [];
   myRoutes: Route[] = [];
   mySchedules: any[] = [];
   operatorBookings: any[] = [];
+
+  // Passenger Reviews & Fleet Rating State
+  busReviewSummariesMap: Map<number, ServiceRatingSummaryItem> = new Map();
+  operatorFleetReviews: PublicServiceReviewItem[] = [];
+  isLoadingOperatorReviews = false;
+  operatorReviewsLoaded = false;
+  operatorReviewsError: string | null = null;
+  selectedReviewBusId: number | 'ALL' = 'ALL';
+  reviewRatingFilter: 'ALL' | '5' | '4' | '3' | 'LOW' = 'ALL';
+  reviewSearchQuery = '';
+  reviewSortBy: 'newest' | 'highest' | 'lowest' = 'newest';
 
   // Create Schedule Wizard Step 2 State (Phase 6.2B.2: Assign Bus)
   wizardSelectedBusId: number | null = null;
@@ -12844,6 +13283,7 @@ export class BusOperatorDashboardComponent implements OnInit, OnDestroy {
     private busService: BusService,
     private bookingService: BookingService,
     private notificationService: NotificationService,
+    private reviewService: ReviewService,
     private router: Router,
     private route: ActivatedRoute
   ) {}
@@ -13953,6 +14393,10 @@ getActiveRoutesCount(): number {
       next: (res) => {
         this.myBuses = res || [];
         this.isLoadingBuses = false;
+        this.loadOperatorFleetReviewSummaries();
+        if (this.activeNav === 'reviews') {
+          this.loadOperatorFleetReviews(true);
+        }
       },
       error: (err) => {
         console.error('Failed to load fleet buses', err);
@@ -13983,6 +14427,12 @@ getActiveRoutesCount(): number {
     this.busService.getOperatorSchedules(this.currentUser.id).subscribe({
       next: (schedules) => {
         this.mySchedules = schedules || [];
+        if (this.myBuses.length > 0) {
+          this.loadOperatorFleetReviewSummaries();
+          if (this.activeNav === 'reviews' && this.operatorReviewsLoaded) {
+            this.loadOperatorFleetReviews(true);
+          }
+        }
       },
       error: (err) => console.error('Failed to load operator schedules', err)
     });
@@ -18667,5 +19117,316 @@ getActiveRoutesCount(): number {
   logout() {
     this.authService.logout();
     this.router.navigate(['/login']);
+  }
+
+  // ==================== PASSENGER REVIEWS & FLEET RATING HELPERS ====================
+
+  openOperatorReviewsTab(): void {
+    this.activeNav = 'reviews';
+    this.loadOperatorFleetReviews(false);
+  }
+
+  private buildFleetReviewTargets(): BusReviewTargetsPayload[] {
+    if (!this.myBuses || this.myBuses.length === 0) {
+      return [];
+    }
+    const scheduleIdsByBus = new Map<number, number[]>();
+    for (const sched of (this.mySchedules || [])) {
+      const bId = Number(sched?.busId);
+      const sId = Number(sched?.id);
+      if (bId > 0 && sId > 0) {
+        const list = scheduleIdsByBus.get(bId) || [];
+        if (!list.includes(sId)) {
+          list.push(sId);
+        }
+        scheduleIdsByBus.set(bId, list);
+      }
+    }
+    return this.myBuses
+      .filter(b => Number(b?.id) > 0)
+      .map(b => ({
+        busId: Number(b.id),
+        scheduleIds: scheduleIdsByBus.get(Number(b.id)) || []
+      }));
+  }
+
+  loadOperatorFleetReviewSummaries(): void {
+    const targets = this.buildFleetReviewTargets();
+    if (targets.length === 0) {
+      this.busReviewSummariesMap.clear();
+      return;
+    }
+
+    this.reviewService.getBusBatchSummaries(targets).subscribe((summaryRecord) => {
+      this.busReviewSummariesMap.clear();
+      Object.entries(summaryRecord || {}).forEach(([idStr, item]) => {
+        const bId = Number(idStr);
+        if (bId > 0 && item && Number(item.reviewCount) > 0) {
+          this.busReviewSummariesMap.set(bId, item);
+        }
+      });
+    });
+  }
+
+  loadOperatorFleetReviews(forceReload: boolean = false): void {
+    const targets = this.buildFleetReviewTargets();
+    if (targets.length === 0) {
+      this.operatorFleetReviews = [];
+      this.busReviewSummariesMap.clear();
+      this.operatorReviewsLoaded = true;
+      return;
+    }
+    if (this.isLoadingOperatorReviews) {
+      return;
+    }
+    if (this.operatorReviewsLoaded && !forceReload) {
+      return;
+    }
+
+    this.isLoadingOperatorReviews = true;
+    this.operatorReviewsError = null;
+
+    forkJoin({
+      summaries: this.reviewService.getBusBatchSummaries(targets),
+      reviews: this.reviewService.getBusReviewsByTargetsBatch(targets)
+    }).subscribe({
+      next: ({ summaries, reviews }) => {
+        this.busReviewSummariesMap.clear();
+        Object.entries(summaries || {}).forEach(([idStr, item]) => {
+          const bId = Number(idStr);
+          if (bId > 0 && item && Number(item.reviewCount) > 0) {
+            this.busReviewSummariesMap.set(bId, item);
+          }
+        });
+        this.operatorFleetReviews = Array.isArray(reviews) ? reviews : [];
+        this.operatorReviewsLoaded = true;
+        this.isLoadingOperatorReviews = false;
+      },
+      error: () => {
+        this.operatorReviewsError = 'Unable to load passenger reviews right now. Please try again.';
+        this.isLoadingOperatorReviews = false;
+      }
+    });
+  }
+
+  getBusReviewSummary(busId: number): ServiceRatingSummaryItem | null {
+    const s = this.busReviewSummariesMap.get(Number(busId));
+    if (s && Number(s.reviewCount) > 0 && Number(s.averageRating) > 0) {
+      return s;
+    }
+    return null;
+  }
+
+  hasBusGuestReviews(busId: number): boolean {
+    return this.getBusReviewSummary(busId) !== null;
+  }
+
+  formatBusGuestRating(busId: number): string {
+    const s = this.getBusReviewSummary(busId);
+    return s ? Number(s.averageRating).toFixed(1) : '0.0';
+  }
+
+  get fleetOverviewRatingSummary(): { averageRating: number | null; totalReviews: number } {
+    if (this.operatorReviewsLoaded && this.operatorFleetReviews.length > 0) {
+      const ownedIds = new Set((this.myBuses || []).map(b => Number(b.id)));
+      const ownedReviews = this.operatorFleetReviews.filter(r => {
+        const bId = Number(r.busId || 0);
+        return bId > 0 && ownedIds.has(bId);
+      });
+      if (ownedReviews.length > 0) {
+        const sum = ownedReviews.reduce((acc, r) => acc + Number(r.rating || 0), 0);
+        return {
+          averageRating: Math.round((sum / ownedReviews.length) * 10) / 10,
+          totalReviews: ownedReviews.length
+        };
+      }
+    }
+
+    let weightedSum = 0;
+    let totalReviews = 0;
+    for (const b of (this.myBuses || [])) {
+      const s = this.getBusReviewSummary(Number(b.id));
+      if (s && Number(s.reviewCount) > 0 && Number(s.averageRating) > 0) {
+        weightedSum += Number(s.averageRating) * Number(s.reviewCount);
+        totalReviews += Number(s.reviewCount);
+      }
+    }
+    if (totalReviews === 0) {
+      return { averageRating: null, totalReviews: 0 };
+    }
+    return {
+      averageRating: Math.round((weightedSum / totalReviews) * 10) / 10,
+      totalReviews
+    };
+  }
+
+  viewBusReviews(bus: Bus, event?: Event): void {
+    if (event) {
+      event.stopPropagation();
+    }
+    if (!bus || bus.id == null) return;
+    this.activeBusOverflowMenuId = null;
+    this.selectedReviewBusId = Number(bus.id);
+    this.reviewRatingFilter = 'ALL';
+    this.reviewSearchQuery = '';
+    this.activeNav = 'reviews';
+    this.loadOperatorFleetReviews(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  selectReviewScopeBus(busId: number | 'ALL'): void {
+    this.selectedReviewBusId = busId === 'ALL' ? 'ALL' : Number(busId);
+  }
+
+  get activeReviewScopeBus(): Bus | null {
+    if (this.selectedReviewBusId === 'ALL') return null;
+    return (this.myBuses || []).find(b => Number(b.id) === Number(this.selectedReviewBusId)) || null;
+  }
+
+  get reviewsInSelectedBusScope(): PublicServiceReviewItem[] {
+    const ownedIds = new Set((this.myBuses || []).map(b => Number(b.id)));
+    return (this.operatorFleetReviews || []).filter(r => {
+      const bId = Number(r.busId || 0);
+      if (!ownedIds.has(bId)) return false;
+      if (this.selectedReviewBusId !== 'ALL') {
+        return bId === Number(this.selectedReviewBusId);
+      }
+      return true;
+    });
+  }
+
+  get scopedBusReviewSummary(): {
+    averageRating: number | null;
+    reviewCount: number;
+    verifiedCount: number;
+    verifiedPercent: number;
+  } {
+    const scoped = this.reviewsInSelectedBusScope;
+    if (scoped.length > 0) {
+      const totalSum = scoped.reduce((acc, r) => acc + Number(r.rating || 0), 0);
+      const verifiedCount = scoped.filter(r => !!r.verifiedTrip).length;
+      const avg = Math.round((totalSum / scoped.length) * 10) / 10;
+      return {
+        averageRating: avg,
+        reviewCount: scoped.length,
+        verifiedCount,
+        verifiedPercent: Math.round((verifiedCount / scoped.length) * 100)
+      };
+    }
+
+    if (this.selectedReviewBusId !== 'ALL') {
+      const s = this.getBusReviewSummary(Number(this.selectedReviewBusId));
+      return {
+        averageRating: s ? Number(s.averageRating) : null,
+        reviewCount: s ? Number(s.reviewCount) : 0,
+        verifiedCount: 0,
+        verifiedPercent: 0
+      };
+    }
+
+    return {
+      averageRating: null,
+      reviewCount: 0,
+      verifiedCount: 0,
+      verifiedPercent: 0
+    };
+  }
+
+  get roundedBusScopedAverage(): number {
+    const avg = this.scopedBusReviewSummary.averageRating;
+    return avg !== null ? Math.round(Number(avg)) : 0;
+  }
+
+  get scopedBusRatingBreakdown(): Array<{ star: number; count: number; percent: number }> {
+    const scoped = this.reviewsInSelectedBusScope;
+    const total = scoped.length;
+    return [5, 4, 3, 2, 1].map(star => {
+      const count = scoped.filter(r => Math.round(Number(r.rating || 0)) === star).length;
+      const percent = total > 0 ? Math.round((count / total) * 100) : 0;
+      return { star, count, percent };
+    });
+  }
+
+  get fleetBusSummaryCards(): Array<{ bus: Bus; averageRating: number | null; reviewCount: number }> {
+    return (this.myBuses || []).map(bus => {
+      const summary = this.getBusReviewSummary(Number(bus.id));
+      return {
+        bus,
+        averageRating: summary ? Number(summary.averageRating) : null,
+        reviewCount: summary ? Number(summary.reviewCount) : 0
+      };
+    });
+  }
+
+  get filteredOperatorReviews(): PublicServiceReviewItem[] {
+    let list = [...this.reviewsInSelectedBusScope];
+
+    if (this.reviewRatingFilter === '5') {
+      list = list.filter(r => Number(r.rating) === 5);
+    } else if (this.reviewRatingFilter === '4') {
+      list = list.filter(r => Number(r.rating) === 4);
+    } else if (this.reviewRatingFilter === '3') {
+      list = list.filter(r => Number(r.rating) === 3);
+    } else if (this.reviewRatingFilter === 'LOW') {
+      list = list.filter(r => Number(r.rating) <= 2);
+    }
+
+    const q = (this.reviewSearchQuery || '').trim().toLowerCase();
+    if (q) {
+      list = list.filter(r => {
+        const busLabel = this.resolveReviewBusLabel(r).toLowerCase();
+        const routeLabel = (this.resolveReviewRouteLabel(r) || '').toLowerCase();
+        const passenger = (r.customerName || '').toLowerCase();
+        const comment = (r.comment || '').toLowerCase();
+        return busLabel.includes(q) || routeLabel.includes(q) || passenger.includes(q) || comment.includes(q);
+      });
+    }
+
+    if (this.reviewSortBy === 'highest') {
+      list.sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0)
+        || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    } else if (this.reviewSortBy === 'lowest') {
+      list.sort((a, b) => Number(a.rating || 0) - Number(b.rating || 0)
+        || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    } else {
+      list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+
+    return list;
+  }
+
+  hasActiveOperatorReviewFilters(): boolean {
+    return this.selectedReviewBusId !== 'ALL'
+      || this.reviewRatingFilter !== 'ALL'
+      || (this.reviewSearchQuery || '').trim().length > 0
+      || this.reviewSortBy !== 'newest';
+  }
+
+  clearOperatorReviewFilters(): void {
+    this.selectedReviewBusId = 'ALL';
+    this.reviewRatingFilter = 'ALL';
+    this.reviewSearchQuery = '';
+    this.reviewSortBy = 'newest';
+  }
+
+  resolveReviewBusLabel(review: PublicServiceReviewItem): string {
+    const busId = Number(review?.busId || 0);
+    const matched = (this.myBuses || []).find(b => Number(b.id) === busId);
+    if (matched) {
+      if (matched.busName && matched.busNumber) {
+        return `${matched.busName} (${matched.busNumber})`;
+      }
+      return matched.busName || matched.busNumber || `Bus #${busId}`;
+    }
+    return busId > 0 ? `Bus #${busId}` : 'Fleet Bus';
+  }
+
+  resolveReviewRouteLabel(review: PublicServiceReviewItem): string {
+    const schedId = Number(review?.serviceId || 0);
+    const matchedSched = (this.mySchedules || []).find(s => Number(s?.id) === schedId);
+    if (matchedSched?.origin && matchedSched?.destination) {
+      return `${matchedSched.origin} → ${matchedSched.destination}`;
+    }
+    return (review?.serviceTitle || '').trim();
   }
 }

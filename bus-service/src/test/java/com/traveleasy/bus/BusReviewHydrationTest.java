@@ -15,6 +15,7 @@ import org.springframework.web.client.RestTemplate;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.http.HttpMethod.POST;
@@ -41,12 +42,14 @@ public class BusReviewHydrationTest {
         Bus bus1 = busRepository.save(Bus.builder().operatorId(501L).busNumber("AP-REV-101").busType("AC Sleeper").totalSeats(36).build());
         Bus bus2 = busRepository.save(Bus.builder().operatorId(502L).busNumber("AP-REV-102").busType("Seater").totalSeats(40).build());
 
+        String origin = "HydCity_" + UUID.randomUUID().toString().substring(0, 8);
+        String dest = "VjaCity_" + UUID.randomUUID().toString().substring(0, 8);
         LocalDate travelDate = LocalDate.now().plusDays(4);
         scheduleRepository.save(BusSchedule.builder()
-                .operatorId(501L).busId(bus1.getId()).origin("HydCityX").destination("VjaCityY")
+                .operatorId(501L).busId(bus1.getId()).origin(origin).destination(dest)
                 .travelDate(travelDate).departureTime("21:00").arrivalTime("05:00").fare(900.0).availableSeats(20).build());
         scheduleRepository.save(BusSchedule.builder()
-                .operatorId(502L).busId(bus2.getId()).origin("HydCityX").destination("VjaCityY")
+                .operatorId(502L).busId(bus2.getId()).origin(origin).destination(dest)
                 .travelDate(travelDate).departureTime("22:00").arrivalTime("06:00").fare(650.0).availableSeats(25).build());
 
         RestTemplate mockRt = new RestTemplate();
@@ -58,7 +61,7 @@ public class BusReviewHydrationTest {
         busController.setReviewRestTemplate(mockRt);
         busController.setReviewServiceEnabled(true);
         try {
-            ResponseEntity<List<BusSchedule>> res = busController.searchBuses("HydCityX", "VjaCityY", travelDate);
+            ResponseEntity<List<BusSchedule>> res = busController.searchBuses(origin, dest, travelDate);
             assertEquals(200, res.getStatusCode().value());
             List<BusSchedule> list = res.getBody();
             assertNotNull(list);
@@ -79,9 +82,11 @@ public class BusReviewHydrationTest {
     @Test
     void testSearchBuses_WhenReviewServiceFails_ReturnsResultsWithUnratedFallback() {
         Bus bus = busRepository.save(Bus.builder().operatorId(503L).busNumber("AP-REV-103").busType("AC").totalSeats(36).build());
+        String origin = "FallOrigin_" + UUID.randomUUID().toString().substring(0, 8);
+        String dest = "FallDest_" + UUID.randomUUID().toString().substring(0, 8);
         LocalDate travelDate = LocalDate.now().plusDays(5);
         scheduleRepository.save(BusSchedule.builder()
-                .operatorId(503L).busId(bus.getId()).origin("FallOriginA").destination("FallDestB")
+                .operatorId(503L).busId(bus.getId()).origin(origin).destination(dest)
                 .travelDate(travelDate).departureTime("20:00").arrivalTime("04:00").fare(800.0).availableSeats(15).build());
 
         RestTemplate mockRt = new RestTemplate();
@@ -92,7 +97,7 @@ public class BusReviewHydrationTest {
         busController.setReviewRestTemplate(mockRt);
         busController.setReviewServiceEnabled(true);
         try {
-            ResponseEntity<List<BusSchedule>> res = busController.searchBuses("FallOriginA", "FallDestB", travelDate);
+            ResponseEntity<List<BusSchedule>> res = busController.searchBuses(origin, dest, travelDate);
             assertEquals(200, res.getStatusCode().value());
             List<BusSchedule> list = res.getBody();
             assertNotNull(list);

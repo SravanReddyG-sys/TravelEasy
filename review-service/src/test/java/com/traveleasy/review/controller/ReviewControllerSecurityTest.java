@@ -656,6 +656,53 @@ public class ReviewControllerSecurityTest {
     }
 
     @Test
+    @DisplayName("POST /api/reviews/service/BUS/by-targets-batch - Aggregates multi-bus reviews and resolves legacy busId without PII")
+    void getBusReviewsByTargetsBatch_AggregatesFleetAndResolvesLegacyBusId() throws Exception {
+        Review directBusReview = Review.builder()
+                .id(41L)
+                .bookingRef("BK-BUS-SECRET-1")
+                .customerId(12L)
+                .customerName("Sravan Reddy G")
+                .serviceType("BUS")
+                .serviceId(5001L)
+                .busId(3746L)
+                .serviceTitle("GSR Travels")
+                .verifiedTrip(true)
+                .rating(5)
+                .comment("Very smooth ride")
+                .build();
+        Review legacyScheduleOnlyReview = Review.builder()
+                .id(42L)
+                .bookingRef("BK-BUS-SECRET-2")
+                .customerId(13L)
+                .customerName("Priya K")
+                .serviceType("BUS")
+                .serviceId(6002L)
+                .busId(null)
+                .serviceTitle("Reddy Express")
+                .verifiedTrip(true)
+                .rating(4)
+                .comment("Punctual bus")
+                .build();
+
+        when(reviewRepository.findBusReviewsForTargets(anyList(), anyList()))
+                .thenReturn(List.of(directBusReview, legacyScheduleOnlyReview));
+
+        mockMvc.perform(post("/api/reviews/service/BUS/by-targets-batch")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[{\"busId\":3746,\"scheduleIds\":[5001]},{\"busId\":4100,\"scheduleIds\":[6002]}]"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].busId").value(3746))
+                .andExpect(jsonPath("$[0].customerName").value("Sravan Reddy G"))
+                .andExpect(jsonPath("$[0].bookingRef").doesNotExist())
+                .andExpect(jsonPath("$[0].customerId").doesNotExist())
+                .andExpect(jsonPath("$[1].busId").value(4100))
+                .andExpect(jsonPath("$[1].customerName").value("Priya K"))
+                .andExpect(jsonPath("$[1].bookingRef").doesNotExist())
+                .andExpect(jsonPath("$[1].customerId").doesNotExist());
+    }
+
+    @Test
     @DisplayName("GET /api/reviews/public/featured - Public endpoint returns sanitized featured reviews")
     void getFeaturedReviews_Public_ReturnsSanitizedDtos() throws Exception {
         Review r = Review.builder()
