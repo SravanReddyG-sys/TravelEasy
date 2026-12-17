@@ -42,13 +42,14 @@ import {
   validatePrimaryGuestForm
 } from '../../../../../shared/utils/reservation-review.util';
 import { ReservationSummaryPanelComponent } from '../reservation-summary-panel/reservation-summary-panel.component';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 
 type PrimaryGuestField = 'fullName' | 'email' | 'dialCode' | 'nationalNumber';
 
 @Component({
   selector: 'app-reservation-review-page',
   standalone: true,
-  imports: [CommonModule, FormsModule, ReservationSummaryPanelComponent],
+  imports: [CommonModule, FormsModule, ReservationSummaryPanelComponent, GatewayImagePipe],
   template: `
     <div class="reservation-review-page-container">
 
@@ -100,7 +101,7 @@ type PrimaryGuestField = 'fullName' | 'email' | 'dialCode' | 'nationalNumber';
             <div class="col-lg-6 col-xl-7 min-w-0">
               <div class="d-flex flex-column flex-sm-row align-items-sm-center gap-3 min-w-0">
                 <img
-                  [src]="resolvedHotelImage"
+                  [src]="resolvedHotelImage | gatewayImg"
                   [alt]="activeStaySummary.hotelName"
                   class="hotel-thumb rounded-3 flex-shrink-0"
                   (error)="onHotelImgError($event)"

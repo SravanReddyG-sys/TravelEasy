@@ -4,11 +4,12 @@ import { FormsModule } from '@angular/forms';
 import { User } from '../../../models/user.model';
 import { FormattedNotification } from '../../../models/notification.model';
 import { resolveImageUrl } from '../../utils/image-url.util';
+import { GatewayImagePipe } from '../../pipes/gateway-image.pipe';
 
 @Component({
   selector: 'app-traveller-header',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, GatewayImagePipe],
   template: `
     <header class="top-header sticky-top d-flex align-items-center justify-content-between px-3 px-md-4 bg-white border-bottom">
       <div class="d-flex align-items-center gap-2">
@@ -116,7 +117,7 @@ import { resolveImageUrl } from '../../utils/image-url.util';
           <div class="user-pill d-flex align-items-center gap-2 py-1 px-2 rounded-pill border cursor-pointer bg-white" (click)="onToggleUserMenu($event)">
             <div class="user-avatar-circle d-flex align-items-center justify-content-center overflow-hidden">
               <img *ngIf="resolvedAvatarUrl && !avatarImageFailed"
-                   [src]="resolvedAvatarUrl"
+                   [src]="resolvedAvatarUrl | gatewayImg:''"
                    [alt]="(currentUser?.fullName || 'Traveller') + ' avatar'"
                    class="user-avatar-img"
                    (error)="avatarImageFailed = true">

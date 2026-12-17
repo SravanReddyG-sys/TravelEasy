@@ -2,11 +2,12 @@ import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HotelBookingCardComponent } from '../hotel-booking-card/hotel-booking-card.component';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 
 @Component({
   selector: 'app-my-bookings-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, HotelBookingCardComponent],
+  imports: [CommonModule, FormsModule, HotelBookingCardComponent, GatewayImagePipe],
   template: `
     <div class="my-bookings-view">
       <!-- Page Header Row -->
@@ -195,7 +196,7 @@ import { HotelBookingCardComponent } from '../hotel-booking-card/hotel-booking-c
           <div *ngIf="b.serviceType === 'BUS'; else hotelBookingCardTpl" class="booking-card-item mb-3">
             <div class="d-flex align-items-center gap-3 flex-column flex-md-row">
               <!-- Thumbnail -->
-              <img [src]="b.thumbnail" (error)="onImgError($event)" class="booking-card-img" alt="Booking Thumbnail">
+              <img [src]="b.thumbnail | gatewayImg:(b.serviceType === 'BUS' ? 'assets/images/travel-easy-bus.png' : 'assets/images/hotel-placeholder.svg')" (error)="onImgError($event)" class="booking-card-img" alt="Booking Thumbnail">
               
               <!-- Content Details -->
               <div class="flex-grow-1 w-100">

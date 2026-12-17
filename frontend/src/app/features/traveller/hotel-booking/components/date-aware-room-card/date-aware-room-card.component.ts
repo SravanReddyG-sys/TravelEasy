@@ -2,11 +2,12 @@ import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { DateAwareRoomTypeDto } from '../../../../../models/hotel.model';
 import { resolveImageUrl, DEFAULT_HOTEL_PLACEHOLDER } from '../../../../../shared/utils/image-url.util';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 
 @Component({
   selector: 'app-date-aware-room-card',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, GatewayImagePipe],
   template: `
     <div
       class="room-card bg-white rounded-4 border shadow-sm mb-3 transition-card"
@@ -18,7 +19,7 @@ import { resolveImageUrl, DEFAULT_HOTEL_PLACEHOLDER } from '../../../../../share
         <!-- Column 1: Room Thumbnail -->
         <div class="col-lg-3 col-md-4 col-sm-12 room-img-col position-relative">
           <img
-            [src]="resolvedImageUrl"
+            [src]="resolvedImageUrl | gatewayImg:fallbackImage"
             (error)="onImgError($event)"
             class="room-photo w-100 h-100 object-fit-cover rounded-start-4"
             [alt]="room?.roomTypeName || 'Room photo'"

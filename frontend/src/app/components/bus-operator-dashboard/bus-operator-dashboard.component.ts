@@ -13,6 +13,7 @@ import { BookingService } from '../../services/booking.service';
 import { ReviewService, PublicServiceReviewItem, ServiceRatingSummaryItem, BusReviewTargetsPayload } from '../../services/review.service';
 import { User } from '../../models/user.model';
 import { Route, RouteStop, RoutePoint, CreateRouteRequest, ScheduleStop, Schedule, Bus, BusBasicDetailsForm, BusDocumentsForm } from '../../models/bus.model';
+import { GatewayImagePipe } from '../../shared/pipes/gateway-image.pipe';
 
 export interface WizardSegmentFareItem {
   segmentIndex: number;
@@ -68,7 +69,7 @@ interface TrendDay {
 @Component({
   selector: 'app-bus-operator-dashboard',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, GatewayImagePipe],
   template: `
     <div class="operator-dashboard-shell">
 
@@ -756,7 +757,7 @@ interface TrendDay {
                     
                     <!-- Col 1: Bus Image Thumbnail -->
                     <div class="bus-row-thumb-wrapper flex-shrink-0">
-                      <img [src]="getBusThumbnail(bus)"
+                      <img [src]="getBusThumbnail(bus) | gatewayImg:'assets/images/travel-easy-bus.png'"
                            (error)="handleImageError($event)"
                            class="bus-row-thumb-img rounded-3"
                            [alt]="bus.busName || bus.busNumber">
@@ -1415,7 +1416,7 @@ interface TrendDay {
 
                           <!-- Image Preview Box -->
                           <div *ngIf="busForm.exteriorImagePreview" class="add-bus-preview-box mb-2">
-                            <img [src]="busForm.exteriorImagePreview" alt="Exterior Image" class="w-100 h-100 object-fit-cover rounded-3">
+                            <img [src]="busForm.exteriorImagePreview | gatewayImg:'assets/images/travel-easy-bus.png'" alt="Exterior Image" class="w-100 h-100 object-fit-cover rounded-3">
                             <button type="button"
                                     class="add-bus-delete-img-btn"
                                     (click)="removeBusImage('exterior')"
@@ -1471,7 +1472,7 @@ interface TrendDay {
 
                           <!-- Image Preview Box -->
                           <div *ngIf="busForm.interiorImagePreview" class="add-bus-preview-box mb-2">
-                            <img [src]="busForm.interiorImagePreview" alt="Interior Image" class="w-100 h-100 object-fit-cover rounded-3">
+                            <img [src]="busForm.interiorImagePreview | gatewayImg:'assets/images/travel-easy-bus.png'" alt="Interior Image" class="w-100 h-100 object-fit-cover rounded-3">
                             <button type="button"
                                     class="add-bus-delete-img-btn"
                                     (click)="removeBusImage('interior')"
@@ -2837,7 +2838,7 @@ interface TrendDay {
                       <div class="bus-gallery-container position-relative">
                         <!-- Main Image Frame -->
                         <div class="bus-gallery-main position-relative rounded-4 overflow-hidden shadow-sm bg-light">
-                          <img [src]="getCurrentGalleryImage(selectedDetailsBus)"
+                          <img [src]="getCurrentGalleryImage(selectedDetailsBus) | gatewayImg:'assets/images/travel-easy-bus.png'"
                                [alt]="selectedDetailsBus.busName || selectedDetailsBus.busNumber"
                                (error)="handleImageError($event)"
                                class="w-100 h-100 object-fit-cover bus-gallery-main-img">
@@ -2868,7 +2869,7 @@ interface TrendDay {
                                (click)="selectGalleryImage(i)"
                                class="gallery-thumb-box rounded-3 overflow-hidden cursor-pointer"
                                [class.active]="detailsSelectedImageIndex === i">
-                            <img [src]="img" (error)="handleImageError($event)" alt="Thumb" class="w-100 h-100 object-fit-cover">
+                            <img [src]="img | gatewayImg:'assets/images/travel-easy-bus.png'" (error)="handleImageError($event)" alt="Thumb" class="w-100 h-100 object-fit-cover">
                           </div>
                         </div>
                       </div>
@@ -6219,7 +6220,7 @@ interface TrendDay {
 
                           <!-- Bus Thumbnail -->
                           <div class="bus-grid-col-thumb text-center">
-                            <img [src]="getBusThumbnail(b)"
+                            <img [src]="getBusThumbnail(b) | gatewayImg:'assets/images/travel-easy-bus.png'"
                                  class="bus-row-thumbnail"
                                  [alt]="b.busNumber"
                                  (error)="handleImageError($event)">
@@ -6288,7 +6289,7 @@ interface TrendDay {
                             <!-- Left: Bus Photo -->
                             <div class="bus-expanded-left">
                               <div class="bus-photo-frame">
-                                <img [src]="getBusThumbnail(b)"
+                                <img [src]="getBusThumbnail(b) | gatewayImg:'assets/images/travel-easy-bus.png'"
                                      [alt]="b.busNumber"
                                      class="bus-photo-img"
                                      (error)="handleImageError($event)">
@@ -7013,7 +7014,7 @@ interface TrendDay {
                     <!-- Left: Bus Photo -->
                     <div class="bus-expanded-left">
                       <div class="bus-photo-frame">
-                        <img [src]="getBusThumbnail(wizardSelectedBus)"
+                        <img [src]="getBusThumbnail(wizardSelectedBus) | gatewayImg:'assets/images/travel-easy-bus.png'"
                              [alt]="wizardSelectedBus?.busNumber || 'Bus'"
                              class="bus-photo-img"
                              (error)="handleImageError($event)">
@@ -17529,8 +17530,11 @@ getActiveRoutesCount(): number {
     return list;
   }
 
-  getBusThumbnail(bus: Bus): string {
-    return bus.imageUrl || 'assets/images/travel-easy-bus.png';
+  getBusThumbnail(bus?: Bus | null): string {
+    if (!bus) {
+      return 'assets/images/travel-easy-bus.png';
+    }
+    return bus.imageUrl || bus.exteriorImageUrl || 'assets/images/travel-easy-bus.png';
   }
 
   getBusTotalSeatsFormatted(bus: Bus): string {

@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { HotelPublicDto, HotelImage } from '../../../../../models/hotel.model';
 import { resolveImageUrl, DEFAULT_HOTEL_PLACEHOLDER } from '../../../../../shared/utils/image-url.util';
 import { HotelBookingReviewSummary } from '../../../bookings/models/hotel-booking-view.model';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 
 export interface AmenityBadge {
   label: string;
@@ -12,7 +13,7 @@ export interface AmenityBadge {
 @Component({
   selector: 'app-hotel-details-overview',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, GatewayImagePipe],
   template: `
     <div class="hotel-overview-card bg-white rounded-4 border shadow-sm p-3 p-md-4 mb-4">
       <div class="row g-4 align-items-center">
@@ -24,7 +25,7 @@ export interface AmenityBadge {
             <!-- Hero Image Display -->
             <div class="hero-image-container position-relative flex-grow-1 overflow-hidden rounded-3">
               <img
-                [src]="currentHeroImageUrl"
+                [src]="currentHeroImageUrl | gatewayImg"
                 (error)="onHeroImgError($event)"
                 class="hero-img w-100 h-100 object-fit-cover"
                 [alt]="hotel?.name || 'Hotel photo'"
@@ -84,7 +85,7 @@ export interface AmenityBadge {
                 (click)="selectImage(thumb.originalIndex)"
               >
                 <img
-                  [src]="thumb.url"
+                  [src]="thumb.url | gatewayImg"
                   (error)="onThumbImgError($event)"
                   class="thumb-img w-100 h-100 object-fit-cover"
                   [alt]="(hotel?.name || 'Hotel') + ' thumbnail ' + (idx + 1)"

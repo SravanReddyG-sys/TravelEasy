@@ -12,6 +12,7 @@ import { BookingService, HotelRevenueReportResponse } from '../../services/booki
 import { NotificationService } from '../../services/notification.service';
 import { User } from '../../models/user.model';
 import { FormattedNotification } from '../../models/notification.model';
+import { GatewayImagePipe } from '../../shared/pipes/gateway-image.pipe';
 import {
   buildKpiComparisonMetric,
   buildTrendsChartData,
@@ -68,7 +69,7 @@ export interface TrendDayItem {
 @Component({
   selector: 'app-hotel-manager-dashboard',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, GatewayImagePipe],
   templateUrl: './hotel-manager-dashboard.component.html',
   styleUrls: ['./hotel-manager-dashboard.component.css']
 })

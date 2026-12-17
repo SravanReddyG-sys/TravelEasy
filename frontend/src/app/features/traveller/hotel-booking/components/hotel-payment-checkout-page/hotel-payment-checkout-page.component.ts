@@ -35,6 +35,7 @@ import {
   formatStayDisplayDate
 } from '../../../../../shared/utils/guest-allocation.util';
 import { DEFAULT_HOTEL_PLACEHOLDER } from '../../../../../shared/utils/image-url.util';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 import { clearReservationReviewState } from '../../../../../shared/utils/reservation-review.util';
 import {
   buildAllocationsSignature,
@@ -62,7 +63,7 @@ import {
 @Component({
   selector: 'app-hotel-payment-checkout-page',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, GatewayImagePipe],
   template: `
     <div class="hotel-payment-page-container" data-testid="hotel-payment-checkout-page">
       <!-- Accessible polite live region for state & milestone announcements (never per-second timer spam) -->
@@ -487,7 +488,7 @@ import {
           <!-- Hotel Information Card -->
           <article class="confirmed-hotel-card mb-3" data-testid="confirmed-hotel-card">
             <img
-              [src]="confirmedHotelInfo.imageUrl"
+              [src]="confirmedHotelInfo.imageUrl | gatewayImg"
               (error)="onConfirmedHotelImgError($event)"
               class="confirmed-hotel-photo"
               [alt]="confirmedHotelInfo.hotelName"

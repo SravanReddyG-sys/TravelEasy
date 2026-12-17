@@ -16,6 +16,7 @@ import { Observable, Subscription, of } from 'rxjs';
 import { catchError, finalize, timeout } from 'rxjs/operators';
 import { BookingService } from '../../../../../services/booking.service';
 import { DEFAULT_HOTEL_PLACEHOLDER } from '../../../../../shared/utils/image-url.util';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 import { HotelBookingCardViewModel } from '../../models/hotel-booking-view.model';
 import {
   HotelCancellationPolicyTierDisplay,
@@ -47,7 +48,7 @@ const CANCELLATION_SUBMIT_TIMEOUT_MS = 20000;
 @Component({
   selector: 'app-hotel-cancellation-modal',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, GatewayImagePipe],
   template: `
     <dialog
       #cancelDialog
@@ -93,7 +94,7 @@ const CANCELLATION_SUBMIT_TIMEOUT_MS = 20000;
               <div class="hotel-cancel-summary-left">
                 <img
                   class="hotel-cancel-thumb"
-                  [src]="bookingCard.thumbnail"
+                  [src]="bookingCard.thumbnail | gatewayImg"
                   [alt]="bookingCard.hotelName"
                   (error)="onThumbnailError($event)"
                 />

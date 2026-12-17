@@ -25,6 +25,7 @@ import {
   HotelModalTabId
 } from '../../models/hotel-booking-view.model';
 import { buildHotelBookingDetailsViewModel } from '../../utils/hotel-booking-presenter.util';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 
 interface HotelModalTabDefinition {
   id: HotelModalTabId;
@@ -35,7 +36,7 @@ interface HotelModalTabDefinition {
 @Component({
   selector: 'app-hotel-booking-details-modal',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, GatewayImagePipe],
   template: `
     <dialog
       #hotelDialog
@@ -72,7 +73,7 @@ interface HotelModalTabDefinition {
             <div class="summary-left">
               <div class="summary-photo-wrap">
                 <img
-                  [src]="vm.hotelImageUrl"
+                  [src]="vm.hotelImageUrl | gatewayImg"
                   (error)="onImgError($event)"
                   class="summary-photo"
                   [alt]="vm.hotelName"
@@ -297,7 +298,7 @@ interface HotelModalTabDefinition {
                       <div class="room-left-summary">
                         <div class="room-photo-wrap">
                           <img
-                            [src]="room.imageUrl"
+                            [src]="room.imageUrl | gatewayImg"
                             (error)="onImgError($event)"
                             class="room-photo"
                             [alt]="room.roomTypeName"

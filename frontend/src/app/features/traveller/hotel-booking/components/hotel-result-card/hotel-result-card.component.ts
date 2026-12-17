@@ -2,6 +2,7 @@ import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HotelPublicDto } from '../../../../../models/hotel.model';
 import { resolveImageUrl, DEFAULT_HOTEL_PLACEHOLDER } from '../../../../../shared/utils/image-url.util';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 
 export interface AmenityBadge {
   label: string;
@@ -11,7 +12,7 @@ export interface AmenityBadge {
 @Component({
   selector: 'app-hotel-result-card',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, GatewayImagePipe],
   template: `
     <div class="hotel-result-card bg-white rounded-4 border shadow-sm mb-3">
       <div class="row g-0 align-items-stretch">
@@ -19,7 +20,7 @@ export interface AmenityBadge {
         <!-- Column 1: Hotel Photo Thumbnail -->
         <div class="col-lg-4 col-md-5 position-relative hotel-img-container">
           <img
-            [src]="resolvedImageUrl"
+            [src]="resolvedImageUrl | gatewayImg:fallbackImage"
             (error)="onImgError($event)"
             class="hotel-photo w-100 h-100 object-fit-cover"
             [alt]="hotel.name || 'Hotel thumbnail'"

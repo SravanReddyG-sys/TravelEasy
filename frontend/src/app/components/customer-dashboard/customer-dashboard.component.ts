@@ -90,6 +90,7 @@ import {
   extractBusTravelDateIsoFromBooking
 } from '../../features/traveller/bookings/utils/booking-lifecycle.util';
 import { DEFAULT_HOTEL_PLACEHOLDER, resolveImageUrl } from '../../shared/utils/image-url.util';
+import { GatewayImagePipe } from '../../shared/pipes/gateway-image.pipe';
 import {
   DEFAULT_BUS_PLACEHOLDER,
   DEFAULT_DESTINATION_PLACEHOLDER,
@@ -130,7 +131,8 @@ export { Destination, DestinationAttraction };
     MyBookingsListComponent,
     BookingDetailsModalComponent,
     HotelBookingDetailsModalComponent,
-    HotelCancellationModalComponent
+    HotelCancellationModalComponent,
+    GatewayImagePipe
   ],
   template: `
     <div class="dashboard-wrapper d-flex flex-column min-vh-100">
@@ -236,7 +238,7 @@ export { Destination, DestinationAttraction };
             <div class="greeting-section d-flex align-items-center gap-3 mb-4">
               <div *ngIf="currentUser" class="overview-avatar-circle d-flex align-items-center justify-content-center overflow-hidden shadow-sm">
                 <img *ngIf="resolvedProfileAvatarUrl && !overviewAvatarFailed"
-                     [src]="resolvedProfileAvatarUrl"
+                     [src]="resolvedProfileAvatarUrl | gatewayImg:''"
                      [alt]="(currentUser.fullName || 'Traveller') + ' photo'"
                      class="w-100 h-100 object-fit-cover"
                      (error)="overviewAvatarFailed = true">
@@ -415,7 +417,7 @@ export { Destination, DestinationAttraction };
                     <div *ngIf="displayBookings.length > 0; else emptyBookings">
                       <div *ngFor="let b of displayBookings" class="booking-row-card d-flex align-items-center justify-content-between p-3 rounded-4 mb-2 border cursor-pointer" (click)="openUpcomingBooking(b)">
                         <div class="d-flex align-items-center gap-3">
-                          <img [src]="b.thumbnail" class="booking-thumb rounded-3 object-fit-cover" alt="Booking Thumbnail" (error)="onUpcomingThumbError($event, b.serviceType)">
+                          <img [src]="b.thumbnail | gatewayImg:(b.serviceType === 'BUS' ? 'assets/images/travel-easy-bus.png' : 'assets/images/hotel-placeholder.svg')" class="booking-thumb rounded-3 object-fit-cover" alt="Booking Thumbnail" (error)="onUpcomingThumbError($event, b.serviceType)">
                           <div>
                             <div class="d-flex align-items-center gap-2 mb-1">
                               <span class="badge" [class.badge-bus]="b.serviceType === 'BUS'" [class.badge-hotel]="b.serviceType === 'HOTEL'">{{ b.serviceType === 'BUS' ? 'Bus' : 'Hotel' }}</span>
@@ -487,7 +489,7 @@ export { Destination, DestinationAttraction };
                         <div *ngFor="let s of displaySavedItems" class="col-sm-6">
                           <div class="saved-card h-100 bg-white rounded-4 border overflow-hidden position-relative shadow-sm cursor-pointer" (click)="openSavedItem(s)">
                             <div class="saved-img-wrapper position-relative">
-                              <img [src]="s.thumbnail" class="w-100 object-fit-cover" style="height: 100px;" alt="Saved thumbnail">
+                              <img [src]="s.thumbnail | gatewayImg:(s.itemType === 'BUS' || s.itemType === 'ROUTE' ? 'assets/images/travel-easy-bus.png' : 'assets/images/hotel-placeholder.svg')" class="w-100 object-fit-cover" style="height: 100px;" alt="Saved thumbnail">
                               <button class="btn-fav-circle position-absolute top-0 end-0 m-2 rounded-circle border-0 d-flex align-items-center justify-content-center shadow-sm" (click)="removeSavedItemFromPanel($event, s)">
                                 <i class="fa-solid fa-heart text-danger"></i>
                               </button>
@@ -1290,7 +1292,7 @@ export { Destination, DestinationAttraction };
                   <article class="saved-visual-card bg-white rounded-4 h-100 d-flex flex-column overflow-hidden">
                     <!-- Card Image + Top-Right Remove Heart Button -->
                     <div class="saved-card-media position-relative overflow-hidden">
-                      <img [src]="card.imageUrl"
+                      <img [src]="card.imageUrl | gatewayImg:(card.categoryKey === 'BUS' ? 'assets/images/travel-easy-bus.png' : 'assets/images/hotel-placeholder.svg')"
                            [alt]="card.title"
                            class="saved-card-img"
                            loading="lazy"
@@ -1378,7 +1380,7 @@ export { Destination, DestinationAttraction };
                         <div class="profile-avatar-wrap position-relative">
                           <div class="profile-avatar-lg d-flex align-items-center justify-content-center overflow-hidden shadow">
                             <img *ngIf="resolvedProfileAvatarUrl && !profileAvatarFailed"
-                                 [src]="resolvedProfileAvatarUrl"
+                                 [src]="resolvedProfileAvatarUrl | gatewayImg:''"
                                  [alt]="currentUser.fullName + ' profile picture'"
                                  class="w-100 h-100 object-fit-cover"
                                  (error)="profileAvatarFailed = true">

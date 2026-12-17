@@ -6,11 +6,12 @@ import { TravellerService } from '../../services/traveller.service';
 import { User } from '../../models/user.model';
 import { Subscription } from 'rxjs';
 import { filter } from 'rxjs/operators';
+import { GatewayImagePipe } from '../../shared/pipes/gateway-image.pipe';
 
 @Component({
   selector: 'app-header',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, RouterModule, GatewayImagePipe],
   template: `
     <header class="te-header" [class.te-header--transparent]="transparent" [class.te-header--solid]="!transparent">
       <nav class="te-navbar" [class.te-navbar--transparent]="transparent" [class.te-navbar--solid]="!transparent">
@@ -46,7 +47,7 @@ import { filter } from 'rxjs/operators';
                 <div class="te-mobile-user-row">
                   <a [routerLink]="getDashboardRoute()" class="te-nav-user-pill text-decoration-none" (click)="closeMobileMenu()">
                     <span class="te-nav-avatar">
-                      <img *ngIf="profileAvatarUrl && !avatarImageFailed" [src]="profileAvatarUrl" [alt]="currentUser.fullName" (error)="avatarImageFailed = true">
+                      <img *ngIf="profileAvatarUrl && !avatarImageFailed" [src]="profileAvatarUrl | gatewayImg:''" [alt]="currentUser.fullName" (error)="avatarImageFailed = true">
                       <span *ngIf="!profileAvatarUrl || avatarImageFailed">{{ getUserInitials() }}</span>
                     </span>
                     <span class="te-nav-username">{{ currentUser.fullName }}</span>
@@ -68,7 +69,7 @@ import { filter } from 'rxjs/operators';
             <ng-container *ngIf="currentUser; else guestButtons">
               <a [routerLink]="getDashboardRoute()" class="te-nav-user-pill text-decoration-none" title="Open Dashboard">
                 <span class="te-nav-avatar">
-                  <img *ngIf="profileAvatarUrl && !avatarImageFailed" [src]="profileAvatarUrl" [alt]="currentUser.fullName" (error)="avatarImageFailed = true">
+                  <img *ngIf="profileAvatarUrl && !avatarImageFailed" [src]="profileAvatarUrl | gatewayImg:''" [alt]="currentUser.fullName" (error)="avatarImageFailed = true">
                   <span *ngIf="!profileAvatarUrl || avatarImageFailed">{{ getUserInitials() }}</span>
                 </span>
                 <span class="te-nav-username">{{ currentUser.fullName }}</span>

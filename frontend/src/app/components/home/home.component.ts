@@ -18,6 +18,7 @@ import { BusService, PopularBusRouteItem } from '../../services/bus.service';
 import { HotelService } from '../../services/hotel.service';
 import { HotelPublicDto } from '../../models/hotel.model';
 import { DEFAULT_HOTEL_PLACEHOLDER, resolveImageUrl } from '../../shared/utils/image-url.util';
+import { GatewayImagePipe } from '../../shared/pipes/gateway-image.pipe';
 
 interface TestimonialCard {
   name: string;
@@ -42,7 +43,7 @@ interface FeaturedHotelCard {
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, GatewayImagePipe],
   template: `
     <!-- ===================== HERO ===================== -->
     <section class="te-hero">
@@ -424,7 +425,7 @@ interface FeaturedHotelCard {
             [attr.aria-label]="'Explore ' + hotel.name + ' in ' + hotel.city"
           >
             <div class="te-hotel-img-wrap">
-              <img [src]="hotel.imageUrl" [alt]="hotel.name" class="te-hotel-img" (error)="onHotelImageError($event)">
+              <img [src]="hotel.imageUrl | gatewayImg" [alt]="hotel.name" class="te-hotel-img" (error)="onHotelImageError($event)">
               <span class="te-hotel-type-badge">{{ hotel.propertyType }}</span>
               <span class="te-hotel-rating-badge" *ngIf="hotel.starRating > 0">
                 <i class="fa-solid fa-star me-1"></i>{{ hotel.starRating }}

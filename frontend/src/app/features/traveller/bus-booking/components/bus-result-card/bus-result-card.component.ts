@@ -3,11 +3,12 @@ import { CommonModule } from '@angular/common';
 import { Schedule } from '../../../../../models/bus.model';
 import { formatClockTime } from '../../../../../shared/utils/traveller-profile.util';
 import { resolveImageUrl } from '../../../../../shared/utils/image-url.util';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 
 @Component({
   selector: 'app-bus-result-card',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, GatewayImagePipe],
   template: `
     <div class="bus-card mb-3 shadow-sm">
       <div class="row align-items-center g-3">
@@ -15,7 +16,7 @@ import { resolveImageUrl } from '../../../../../shared/utils/image-url.util';
         <!-- Col 1: Bus & Operator Details -->
         <div class="col-xl-4 col-lg-5 col-md-5">
           <div class="d-flex align-items-start gap-3">
-            <img [src]="getBusThumbnail(bus)" class="bus-card-thumb shadow-sm" alt="Bus photo" (error)="onBusImgError($event)">
+            <img [src]="getBusThumbnail(bus) | gatewayImg:'assets/images/travel-easy-bus.png'" class="bus-card-thumb shadow-sm" alt="Bus photo" (error)="onBusImgError($event)">
             <div class="flex-grow-1 min-w-0">
               <div class="d-flex align-items-center justify-content-between">
                 <span class="bus-operator-name text-truncate" [title]="operatorBusinessName">{{ operatorBusinessName }}</span>

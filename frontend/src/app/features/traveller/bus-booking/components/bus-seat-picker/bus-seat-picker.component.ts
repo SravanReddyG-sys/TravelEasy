@@ -7,6 +7,7 @@ import { BookingService } from '../../../../../services/booking.service';
 import { BusService } from '../../../../../services/bus.service';
 import { computeAgeFromDob, getIdProofRule, normalizeBusGender } from '../../../../../shared/utils/traveller-profile.util';
 import { resolveImageUrl } from '../../../../../shared/utils/image-url.util';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 
 export interface PassengerInfo {
   seatNumber: string;
@@ -19,7 +20,7 @@ export interface PassengerInfo {
 @Component({
   selector: 'app-bus-seat-picker',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, GatewayImagePipe],
   template: `
     <div class="seat-selection-page-wrapper py-0">
       
@@ -83,7 +84,7 @@ export interface PassengerInfo {
           
           <!-- Section 1: Bus Image (17-19%) -->
           <div class="summary-section-image">
-            <img [src]="busThumbnail" class="summary-bus-img" alt="Bus photo" (error)="onThumbError($event)">
+            <img [src]="busThumbnail | gatewayImg:'assets/images/travel-easy-bus.png'" class="summary-bus-img" alt="Bus photo" (error)="onThumbError($event)">
           </div>
 
           <!-- Section 2: Operator & Bus Information (26-29%) -->

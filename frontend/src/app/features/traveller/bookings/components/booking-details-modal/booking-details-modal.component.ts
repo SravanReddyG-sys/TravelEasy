@@ -1,10 +1,11 @@
 import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 
 @Component({
   selector: 'app-booking-details-modal',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, GatewayImagePipe],
   template: `
     <!-- VIEW BOOKING DETAILS MODAL -->
     <div *ngIf="showDetailsModal && booking" class="modal fade show d-block bg-dark bg-opacity-50" tabindex="-1">
@@ -23,7 +24,7 @@ import { CommonModule } from '@angular/common';
             <div class="d-flex justify-content-between align-items-start mb-4 pb-3 border-bottom flex-wrap gap-2">
               <div class="d-flex align-items-start gap-3">
                 <img *ngIf="booking.thumbnail" 
-                     [src]="booking.thumbnail" 
+                     [src]="booking.thumbnail | gatewayImg:(booking.serviceType === 'BUS' ? 'assets/images/travel-easy-bus.png' : 'assets/images/hotel-placeholder.svg')" 
                      (error)="onImgError($event)" 
                      class="modal-bus-thumb rounded-3 border" 
                      alt="Booking photo" 

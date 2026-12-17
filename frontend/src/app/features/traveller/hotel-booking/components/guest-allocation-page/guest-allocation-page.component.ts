@@ -32,11 +32,12 @@ import {
   validatePhysicalRoom
 } from '../../../../../shared/utils/guest-allocation.util';
 import { PhysicalRoomGuestCardComponent } from '../physical-room-guest-card/physical-room-guest-card.component';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 
 @Component({
   selector: 'app-guest-allocation-page',
   standalone: true,
-  imports: [CommonModule, PhysicalRoomGuestCardComponent],
+  imports: [CommonModule, PhysicalRoomGuestCardComponent, GatewayImagePipe],
   template: `
     <div class="guest-allocation-page-container">
 
@@ -80,7 +81,7 @@ import { PhysicalRoomGuestCardComponent } from '../physical-room-guest-card/phys
             <div class="col-lg-6 col-xl-7 min-w-0">
               <div class="d-flex flex-column flex-sm-row align-items-sm-center gap-3 min-w-0">
                 <img
-                  [src]="resolvedHotelImage"
+                  [src]="resolvedHotelImage | gatewayImg"
                   [alt]="activeStaySummary.hotelName"
                   class="hotel-thumb rounded-3 flex-shrink-0"
                   (error)="onHotelImgError($event)"
@@ -160,7 +161,7 @@ import { PhysicalRoomGuestCardComponent } from '../physical-room-guest-card/phys
                 >
                   <div class="d-flex align-items-center gap-3 min-w-0">
                     <img
-                      [src]="getRoomImageUrl(item.imageUrl)"
+                      [src]="getRoomImageUrl(item.imageUrl) | gatewayImg"
                       [alt]="item.roomTypeName"
                       class="selected-room-thumb rounded-3 flex-shrink-0"
                       (error)="onRoomImgError($event)"

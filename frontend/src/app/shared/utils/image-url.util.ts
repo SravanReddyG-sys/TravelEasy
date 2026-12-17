@@ -18,10 +18,15 @@ export function resolveImageUrl(url?: string | null, fallback: string = DEFAULT_
   if (!trimmed) {
     return fallback;
   }
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:')) {
+  if (
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('blob:')
+  ) {
     return trimmed;
   }
-  if (trimmed.startsWith('assets/')) {
+  if (trimmed.startsWith('assets/') || trimmed.startsWith('/assets/')) {
     return trimmed;
   }
 

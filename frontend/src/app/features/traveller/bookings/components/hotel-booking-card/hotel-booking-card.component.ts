@@ -2,11 +2,12 @@ import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { DEFAULT_HOTEL_PLACEHOLDER } from '../../../../../shared/utils/image-url.util';
 import { HotelBookingCardViewModel } from '../../models/hotel-booking-view.model';
+import { GatewayImagePipe } from '../../../../../shared/pipes/gateway-image.pipe';
 
 @Component({
   selector: 'app-hotel-booking-card',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, GatewayImagePipe],
   template: `
     <article
       *ngIf="booking"
@@ -19,7 +20,7 @@ import { HotelBookingCardViewModel } from '../../models/hotel-booking-view.model
         <div class="hotel-card-main">
           <div class="hotel-thumb-wrap">
             <img
-              [src]="booking.thumbnail"
+              [src]="booking.thumbnail | gatewayImg"
               (error)="onImgError($event)"
               class="hotel-card-thumb"
               [alt]="booking.hotelName + ' thumbnail'"
