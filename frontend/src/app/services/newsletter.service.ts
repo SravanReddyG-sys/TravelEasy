@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
+import { buildApiUrl } from '../shared/utils/api-url.util';
 
 export interface NewsletterResponse {
   status: 'SUCCESS' | 'ALREADY_SUBSCRIBED' | 'INVALID_EMAIL' | 'UNSUBSCRIBED';
@@ -12,7 +13,7 @@ export interface NewsletterResponse {
   providedIn: 'root'
 })
 export class NewsletterService {
-  private apiUrl = window.location.port === '4200' ? 'http://localhost:8080/api/newsletter' : '/api/newsletter';
+  private apiUrl = buildApiUrl('/api/newsletter');
 
   constructor(private http: HttpClient) {}
 

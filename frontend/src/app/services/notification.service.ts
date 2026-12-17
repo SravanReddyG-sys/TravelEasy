@@ -9,14 +9,13 @@ import {
   MarkAllReadResponse,
   FormattedNotification
 } from '../models/notification.model';
+import { buildApiUrl } from '../shared/utils/api-url.util';
 
 @Injectable({
   providedIn: 'root'
 })
 export class NotificationService implements OnDestroy {
-  private apiUrl = window.location.port === '4200'
-    ? 'http://localhost:8080/api/notifications/in-app'
-    : '/api/notifications/in-app';
+  private apiUrl = buildApiUrl('/api/notifications/in-app');
 
   private notificationsSubject = new BehaviorSubject<FormattedNotification[]>([]);
   public notifications$ = this.notificationsSubject.asObservable();

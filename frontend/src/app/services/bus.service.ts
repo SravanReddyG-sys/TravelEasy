@@ -4,6 +4,7 @@ import { Observable, of } from 'rxjs';
 import { catchError, map, timeout } from 'rxjs/operators';
 import { TripSeatLayout, ScheduleStop, Bus, ScheduleFareMatrixResponse, FareOverrideItem } from '../models/bus.model';
 import { PublicServiceReviewItem } from './review.service';
+import { buildApiUrl } from '../shared/utils/api-url.util';
 
 export interface PopularBusRouteItem {
   origin: string;
@@ -25,7 +26,7 @@ export interface PublicBusDiscoveryResponse {
   providedIn: 'root'
 })
 export class BusService {
-  private apiUrl = window.location.port === '4200' ? 'http://localhost:8080/api/buses' : '/api/buses';
+  private apiUrl = buildApiUrl('/api/buses');
 
   constructor(private http: HttpClient) {}
 

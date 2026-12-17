@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { timeout } from 'rxjs/operators';
+import { buildApiUrl } from '../shared/utils/api-url.util';
 
 export interface PublicContactRequest {
   name: string;
@@ -24,9 +25,7 @@ export interface PublicContactResponse {
   providedIn: 'root'
 })
 export class ContactInquiryService {
-  private readonly apiUrl = window.location.port === '4200'
-    ? 'http://localhost:8080/api/notifications/public/contact'
-    : '/api/notifications/public/contact';
+  private readonly apiUrl = buildApiUrl('/api/notifications/public/contact');
 
   constructor(private http: HttpClient) {}
 

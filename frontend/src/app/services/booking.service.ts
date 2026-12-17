@@ -2,12 +2,13 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { AdminBookingStats, AdminBookingTrend, AdminRecentBooking } from '../models/admin-dashboard.model';
+import { buildApiUrl } from '../shared/utils/api-url.util';
 
 @Injectable({
   providedIn: 'root'
 })
 export class BookingService {
-  private apiUrl = window.location.port === '4200' ? 'http://localhost:8080/api' : '/api';
+  private apiUrl = buildApiUrl('/api');
 
   constructor(private http: HttpClient) {}
 

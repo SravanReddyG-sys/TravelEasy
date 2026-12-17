@@ -14,14 +14,13 @@ import {
   resolveRevalidatedSessionUser,
   validateStoredUserSession
 } from '../shared/utils/auth-session.util';
+import { buildApiUrl } from '../shared/utils/api-url.util';
 
 @Injectable({
   providedIn: 'root'
 })
 export class AuthService {
-  private apiUrl = typeof window !== 'undefined' && window.location.port === '4200'
-    ? 'http://localhost:8080/api'
-    : '/api';
+  private apiUrl = buildApiUrl('/api');
   private currentUserSubject = new BehaviorSubject<User | null>(this.getUserFromStorage());
   public currentUser$ = this.currentUserSubject.asObservable();
   private startupValidationStarted = false;

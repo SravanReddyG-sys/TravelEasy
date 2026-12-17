@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
 import { catchError, timeout } from 'rxjs/operators';
 import { HotelPublicDto, HotelDetailsResponseDto } from '../models/hotel.model';
+import { buildApiUrl } from '../shared/utils/api-url.util';
 
 export interface PublicHotelSummaryResponse {
   cities: string[];
@@ -14,7 +15,7 @@ export interface PublicHotelSummaryResponse {
   providedIn: 'root'
 })
 export class HotelService {
-  private apiUrl = window.location.port === '4200' ? 'http://localhost:8080/api/hotels' : '/api/hotels';
+  private apiUrl = buildApiUrl('/api/hotels');
 
   constructor(private http: HttpClient) {}
 

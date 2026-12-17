@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
 import { catchError, timeout } from 'rxjs/operators';
+import { buildApiUrl } from '../shared/utils/api-url.util';
 
 export type PlatformExperienceCategory =
   | 'OVERALL'
@@ -75,9 +76,7 @@ export interface TravellerReviewRecord {
   providedIn: 'root'
 })
 export class ReviewService {
-  private apiUrl = typeof window !== 'undefined' && window.location.port === '4200'
-    ? 'http://localhost:8080/api/reviews'
-    : '/api/reviews';
+  private apiUrl = buildApiUrl('/api/reviews');
 
   constructor(private http: HttpClient) {}
 

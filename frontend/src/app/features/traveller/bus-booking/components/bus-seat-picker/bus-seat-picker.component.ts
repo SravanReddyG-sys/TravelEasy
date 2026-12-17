@@ -6,6 +6,7 @@ import { CoTraveller, TravellerPreferences, TravellerProfile } from '../../../..
 import { BookingService } from '../../../../../services/booking.service';
 import { BusService } from '../../../../../services/bus.service';
 import { computeAgeFromDob, getIdProofRule, normalizeBusGender } from '../../../../../shared/utils/traveller-profile.util';
+import { resolveImageUrl } from '../../../../../shared/utils/image-url.util';
 
 export interface PassengerInfo {
   seatNumber: string;
@@ -3152,17 +3153,7 @@ export class BusSeatPickerComponent implements OnInit, OnChanges {
                 this.layout?.exteriorImageUrl ||
                 this.schedule?.busImage ||
                 this.schedule?.thumbnailUrl;
-    if (!img) {
-      return 'assets/images/travel-easy-bus.png';
-    }
-    if (img.startsWith('http://') || img.startsWith('https://') || img.startsWith('assets/')) {
-      return img;
-    }
-    const cleanUrl = img.startsWith('/') ? img : `/${img}`;
-    const base = (typeof window !== 'undefined' && window.location && window.location.port === '4200')
-      ? 'http://localhost:8080'
-      : '';
-    return `${base}${cleanUrl}`;
+    return resolveImageUrl(img, 'assets/images/travel-easy-bus.png');
   }
 
   onThumbError(e: any) {

@@ -4,12 +4,13 @@ import { BehaviorSubject, Observable, of } from 'rxjs';
 import { catchError, tap } from 'rxjs/operators';
 import { CoTraveller, TravellerPreferences, TravellerProfile } from '../models/traveller.model';
 import { resolveImageUrl } from '../shared/utils/image-url.util';
+import { buildApiUrl } from '../shared/utils/api-url.util';
 
 @Injectable({
   providedIn: 'root'
 })
 export class TravellerService {
-  private apiUrl = window.location.port === '4200' ? 'http://localhost:8080/api/traveller' : '/api/traveller';
+  private apiUrl = buildApiUrl('/api/traveller');
 
   private profileSubject = new BehaviorSubject<TravellerProfile | null>(null);
   private preferencesSubject = new BehaviorSubject<TravellerPreferences | null>(null);

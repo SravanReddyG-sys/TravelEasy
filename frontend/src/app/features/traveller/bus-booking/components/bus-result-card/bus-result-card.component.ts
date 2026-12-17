@@ -2,6 +2,7 @@ import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Schedule } from '../../../../../models/bus.model';
 import { formatClockTime } from '../../../../../shared/utils/traveller-profile.util';
+import { resolveImageUrl } from '../../../../../shared/utils/image-url.util';
 
 @Component({
   selector: 'app-bus-result-card',
@@ -425,17 +426,7 @@ export class BusResultCardComponent {
 
   getBusThumbnail(b: any): string {
     const img = b?.bus?.exteriorImageUrl || b?.exteriorImageUrl || b?.imageUrl;
-    if (!img) {
-      return 'assets/images/travel-easy-bus.png';
-    }
-    if (img.startsWith('http://') || img.startsWith('https://') || img.startsWith('assets/')) {
-      return img;
-    }
-    const cleanUrl = img.startsWith('/') ? img : `/${img}`;
-    const base = (typeof window !== 'undefined' && window.location && window.location.port === '4200')
-      ? 'http://localhost:8080'
-      : '';
-    return `${base}${cleanUrl}`;
+    return resolveImageUrl(img, 'assets/images/travel-easy-bus.png');
   }
 
   onBusImgError(e: any) {

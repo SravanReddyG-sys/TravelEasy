@@ -6474,15 +6474,7 @@ export class CustomerDashboardComponent implements OnInit, OnDestroy {
   }
 
   resolveBusImageUrl(img: string | undefined | null): string {
-    if (!img) return 'assets/images/travel-easy-bus.png';
-    if (img.startsWith('http://') || img.startsWith('https://') || img.startsWith('assets/')) {
-      return img;
-    }
-    const cleanUrl = img.startsWith('/') ? img : `/${img}`;
-    const base = (typeof window !== 'undefined' && window.location && window.location.port === '4200')
-      ? 'http://localhost:8080'
-      : '';
-    return `${base}${cleanUrl}`;
+    return resolveImageUrl(img, 'assets/images/travel-easy-bus.png');
   }
 
   parseBooking(b: any) {
